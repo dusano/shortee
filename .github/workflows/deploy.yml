@@ -23,6 +23,8 @@ on:
 permissions:
   contents: read
   id-token: write
+  pull-requests: write # the comment on the pull request
+  issues: write # the comment on the issue of a factory pull request
 
 # One deploy at a time; a second one waits instead of cancelling the first.
 concurrency:
@@ -164,17 +166,82 @@ jobs:
 
       - name: Summary
         if: always()
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+          RENDER: ${{ steps.render.outputs.id }}
+          COMMIT: ${{ steps.render.outputs.commit }}
+          IMAGE: ${{ steps.push.outputs.digest }}
+          BRANCH: ${{ github.event.check_run.head_branch || github.ref_name }}
+          TRIGGER: ${{ github.event_name == 'check_run' && 'the successful regeneration' || 'hand' }}
         run: |
           {
             echo "### Deploy of shortee"
             echo
             echo "| | |"
             echo "| --- | --- |"
-            echo "| App | ${{ steps.deploy.outputs.url || 'not deployed' }} |"
-            echo "| Render | \`${{ steps.render.outputs.id || '-' }}\` |"
-            echo "| Spec commit | \`${{ steps.render.outputs.commit || '-' }}\` |"
-            echo "| Render cost | \$${{ steps.render.outputs.cost || '-' }} |"
-            echo "| Image | \`${{ steps.push.outputs.digest || '-' }}\` |"
-            echo "| Branch | \`${{ github.event.check_run.head_branch || github.ref_name }}\` |"
-            echo "| Started by | ${{ github.event_name == 'check_run' && 'the successful regeneration' || 'hand' }} |"
+            echo "| App | ${URL:-not deployed} |"
+            echo "| Render | \`${RENDER:--}\` |"
+            echo "| Spec commit | \`${COMMIT:--}\` |"
+            echo "| Image | \`${IMAGE:--}\` |"
+            echo "| Branch | \`${BRANCH}\` |"
+            echo "| Started by | ${TRIGGER} |"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Writes the result to the open pull request of the branch and, for a factory pull request
+      # (branch factory/issue-<number>), to its issue. A branch with no pull request gets no comment.
+      - name: Comment on the pull request and the issue
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STATUS: ${{ job.status }}
+          URL: ${{ steps.deploy.outputs.url }}
+          RENDER: ${{ steps.render.outputs.id }}
+          COMMIT: ${{ steps.render.outputs.commit || github.event.check_run.head_sha || github.sha }}
+          BRANCH: ${{ github.event.check_run.head_branch || github.ref_name }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          pr="$(gh pr list --head "${BRANCH}" --state open --json number --jq '.[0].number // empty')"
+          issue=""
+          if [[ "${BRANCH}" =~ ^factory/issue-([0-9]+)$ ]]; then issue="${BASH_REMATCH[1]}"; fi
+          if [ -z "${pr}" ] && [ -z "${issue}" ]; then
+            echo "The branch ${BRANCH} has no open pull request and no issue: no comment."
+            exit 0
+          fi
+
+          if [ "${STATUS}" = success ]; then
+            {
+              echo "### Deployed"
+              echo
+              echo "The regenerated code of commit \`${COMMIT:0:7}\` is live at ${URL}"
+              echo
+              echo "| | |"
+              echo "| --- | --- |"
+              echo "| Branch | \`${BRANCH}\` |"
+              echo "| Render | \`${RENDER}\` |"
+              echo "| Run | ${RUN_URL} |"
+            } > comment.md
+          else
+            {
+              echo "### Deploy failed"
+              echo
+              echo "The deploy of commit \`${COMMIT:0:7}\` (branch \`${BRANCH}\`) did not finish: ${STATUS}."
+              [ -n "${URL}" ] && echo "The app at ${URL} may still run the previous version."
+              echo
+              echo "See the log of the run: ${RUN_URL}"
+            } > comment.md
+          fi
+
+          if [ -n "${pr}" ]; then
+            gh pr comment "${pr}" --body-file comment.md
+            echo "Commented on pull request #${pr}."
+          fi
+          if [ -n "${issue}" ]; then
+            if [ "$(gh issue view "${issue}" --json state --jq .state 2>/dev/null || true)" = OPEN ]; then
+              gh issue comment "${issue}" --body-file comment.md
+              echo "Commented on issue #${issue}."
+            else
+              echo "Issue #${issue} is not open: no comment."
+            fi
+          fi
