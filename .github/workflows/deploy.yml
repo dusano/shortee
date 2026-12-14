@@ -1,11 +1,18 @@
 # Deploys the regenerated code of shortee to Cloud Run.
 # The factory regenerates the code into the renders bucket; this workflow takes the render of the commit
 # being deployed (or the render given as input), builds its image, pushes it and deploys it.
-# Run it on the branch to deploy. The job runs in the environment `deploy`, the only one that can
-# impersonate the deployer account (see Codeplain-ai/plain-renderer-infra, apps.json).
+# It runs by itself when a regeneration succeeds: the factory's GitHub App then completes the check
+# `Regeneration` on the regenerated commit. It can also be run by hand on the branch to deploy.
+# The job runs in the environment `deploy`, the only one that can impersonate the deployer account
+# (see Codeplain-ai/plain-renderer-infra, apps.json).
 name: deploy
+run-name: deploy ${{ github.event_name == 'check_run' && format('after the regeneration of {0}', github.event.check_run.head_branch) || github.ref_name }}
 
 on:
+  # GitHub runs this for every completed check of the repository, always with the workflow file of main;
+  # the job's condition keeps only the factory's successful `Regeneration` check.
+  check_run:
+    types: [completed]
   workflow_dispatch:
     inputs:
       render:
@@ -30,6 +37,13 @@ env:
 
 jobs:
   deploy:
+    # 5892939 is the GitHub App regenerative-software-factory. Only an app can write a check, so no one else
+    # can start a deploy with a check of this name.
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (github.event.check_run.name == 'Regeneration' &&
+       github.event.check_run.conclusion == 'success' &&
+       github.event.check_run.app.id == 5892939)
     runs-on: ubuntu-latest
     environment:
       name: deploy
@@ -48,7 +62,8 @@ jobs:
         id: render
         env:
           RENDER: ${{ inputs.render }}
-          COMMIT: ${{ github.sha }}
+          # The regenerated commit; for a manual run, the head of the branch it runs on.
+          COMMIT: ${{ github.event.check_run.head_sha || github.sha }}
         run: |
           set -euo pipefail
           echo "::group::Records of the renders in ${RENDERS}"
@@ -160,5 +175,6 @@ jobs:
             echo "| Spec commit | \`${{ steps.render.outputs.commit || '-' }}\` |"
             echo "| Render cost | \$${{ steps.render.outputs.cost || '-' }} |"
             echo "| Image | \`${{ steps.push.outputs.digest || '-' }}\` |"
-            echo "| Branch | \`${{ github.ref_name }}\` |"
+            echo "| Branch | \`${{ github.event.check_run.head_branch || github.ref_name }}\` |"
+            echo "| Started by | ${{ github.event_name == 'check_run' && 'the successful regeneration' || 'hand' }} |"
           } >> "$GITHUB_STEP_SUMMARY"
