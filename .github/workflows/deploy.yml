@@ -1,0 +1,164 @@
+# Deploys the regenerated code of shortee to Cloud Run.
+# The factory regenerates the code into the renders bucket; this workflow takes the render of the commit
+# being deployed (or the render given as input), builds its image, pushes it and deploys it.
+# Run it on the branch to deploy. The job runs in the environment `deploy`, the only one that can
+# impersonate the deployer account (see Codeplain-ai/plain-renderer-infra, apps.json).
+name: deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      render:
+        description: Render to deploy (a folder under renders/plainlang-shortee/). Empty = the newest successful render of this commit
+        type: string
+        required: false
+
+permissions:
+  contents: read
+  id-token: write
+
+# One deploy at a time; a second one waits instead of cancelling the first.
+concurrency:
+  group: deploy-shortee
+  cancel-in-progress: false
+
+env:
+  PROJECT_ID: plain-batch-renderer
+  REGION: europe-west3
+  SERVICE: shortee
+  RENDERS: gs://plain-batch-renderer-renders/renders/plainlang-shortee
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment:
+      name: deploy
+      url: ${{ steps.deploy.outputs.url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
+
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+
+      - name: Find the render
+        id: render
+        env:
+          RENDER: ${{ inputs.render }}
+          COMMIT: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          echo "::group::Records of the renders in ${RENDERS}"
+          # Each render folder has record.json; a running render has none yet.
+          gcloud storage cat "${RENDERS}/*/record.json" | jq -s '.' > records.json
+          jq -r '.[] | "\(.render_id)  \(.status)  \(.spec_commit[0:7])  \(.ended_at)"' records.json
+          echo "::endgroup::"
+
+          if [ -n "${RENDER}" ]; then
+            record="$(jq -c --arg id "${RENDER}" '.[] | select(.render_id == $id)' records.json)"
+            [ -n "${record}" ] || { echo "::error::The render ${RENDER} has no record.json in ${RENDERS}: it does not exist or has not ended."; exit 1; }
+          else
+            record="$(jq -c --arg c "${COMMIT}" '[.[] | select(.spec_commit == $c and .status == "success")] | sort_by(.ended_at) | last // empty' records.json)"
+            [ -n "${record}" ] || { echo "::error::No successful render of commit ${COMMIT:0:7}. Regenerate this commit first, or give a render as input."; exit 1; }
+          fi
+
+          status="$(jq -r .status <<<"${record}")"
+          [ "${status}" = success ] || { echo "::error::The render $(jq -r .render_id <<<"${record}") has status ${status}."; exit 1; }
+
+          echo "Render:   $(jq -r .render_id <<<"${record}")"
+          echo "Commit:   $(jq -r .spec_commit <<<"${record}")"
+          echo "Renderer: $(jq -r '"\(.renderer) (\(.model))"' <<<"${record}")"
+          echo "Ended:    $(jq -r .ended_at <<<"${record}")"
+          echo "Cost:     \$$(jq -r .cost_usd <<<"${record}")"
+          if [ "$(jq -r .spec_commit <<<"${record}")" != "${COMMIT}" ]; then
+            echo "::warning::The render is of commit $(jq -r '.spec_commit[0:7]' <<<"${record}"), not of the deployed commit ${COMMIT:0:7}."
+          fi
+          {
+            echo "id=$(jq -r .render_id <<<"${record}")"
+            echo "commit=$(jq -r .spec_commit <<<"${record}")"
+            echo "cost=$(jq -r .cost_usd <<<"${record}")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Download the code
+        env:
+          RENDER: ${{ steps.render.outputs.id }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/code"
+          gcloud storage rsync --recursive --quiet "${RENDERS}/${RENDER}/code" "$RUNNER_TEMP/code"
+          echo "::group::Files"
+          (cd "$RUNNER_TEMP/code" && find . -type f | sort)
+          echo "::endgroup::"
+          [ -f "$RUNNER_TEMP/code/package.json" ] || { echo "::error::The render has no code/package.json."; exit 1; }
+
+      - name: Build the image
+        id: build
+        env:
+          IMAGE: ${{ vars.IMAGE_REPOSITORY }}/${{ env.SERVICE }}:${{ steps.render.outputs.id }}
+        run: |
+          set -euo pipefail
+          docker build --file deploy/Dockerfile --tag "${IMAGE}" \
+            --label "org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}" \
+            --label "org.opencontainers.image.revision=${{ steps.render.outputs.commit }}" \
+            --label "render=${{ steps.render.outputs.id }}" \
+            "$RUNNER_TEMP/code"
+          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
+
+      - name: Push the image
+        id: push
+        env:
+          IMAGE: ${{ steps.build.outputs.image }}
+        run: |
+          set -euo pipefail
+          gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
+          docker push "${IMAGE}"
+          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "${IMAGE}")"
+          echo "Pushed ${digest}"
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+
+      - name: Deploy to Cloud Run
+        id: deploy
+        env:
+          IMAGE: ${{ steps.push.outputs.digest }}
+        run: |
+          set -euo pipefail
+          # Terraform owns the service and its settings; a deploy changes only the image and APP_BASE_URL.
+          url="$(gcloud run services describe "${SERVICE}" --project "${PROJECT_ID}" --region "${REGION}" --format 'value(status.url)')"
+          gcloud run deploy "${SERVICE}" --project "${PROJECT_ID}" --region "${REGION}" \
+            --image "${IMAGE}" \
+            --update-env-vars "APP_BASE_URL=${url}" \
+            --quiet
+          echo "url=${url}" >> "$GITHUB_OUTPUT"
+
+      - name: Check the app
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5 6; do
+            code="$(curl -s -o /dev/null -w '%{http_code}' "${URL}/" || true)"
+            echo "GET ${URL}/ -> ${code}"
+            [ "${code}" = 200 ] && exit 0
+            sleep 5
+          done
+          echo "::error::The app does not answer 200 at ${URL}/."
+          exit 1
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "### Deploy of shortee"
+            echo
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| App | ${{ steps.deploy.outputs.url || 'not deployed' }} |"
+            echo "| Render | \`${{ steps.render.outputs.id || '-' }}\` |"
+            echo "| Spec commit | \`${{ steps.render.outputs.commit || '-' }}\` |"
+            echo "| Render cost | \$${{ steps.render.outputs.cost || '-' }} |"
+            echo "| Image | \`${{ steps.push.outputs.digest || '-' }}\` |"
+            echo "| Branch | \`${{ github.ref_name }}\` |"
+          } >> "$GITHUB_STEP_SUMMARY"

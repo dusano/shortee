@@ -14,3 +14,11 @@ The regenerative software factory regenerates the code from the memento.
 
 - To change the memento from an issue: add the label `factory` to the issue. The factory opens a pull request with the memento change and regenerates the code.
 - [`regenerate.yaml`](regenerate.yaml) is the config file of the regeneration. It has no key `output`, so the regenerated code is not pushed to this repository.
+
+## Deployment
+
+The workflow [`deploy`](.github/workflows/deploy.yml) deploys the regenerated code to Cloud Run (project `plain-batch-renderer`, region `europe-west3`, service `shortee`). Run it by hand on the branch to deploy. It takes the newest successful render of that branch's commit from `gs://plain-batch-renderer-renders/renders/plainlang-shortee/`, or the render given as input. It builds the code with [`deploy/Dockerfile`](deploy/Dockerfile), pushes the image and deploys it. The run's summary has the app's address.
+
+- The job runs in the environment `deploy`. Its variables name the sign-in provider, the deployer account and the image repository.
+- The service, its settings and the deployer account are in `Codeplain-ai/plain-renderer-infra` (`apps.json`, module `factory_app`). A deploy changes only the image and `APP_BASE_URL`.
+- The app keeps its data in memory, so a deploy or a restart loses it, and the service runs at most one instance.
