@@ -19,7 +19,7 @@ The regenerative software factory regenerates the code from the memento.
 
 The workflow [`deploy`](.github/workflows/deploy.yml) deploys the regenerated code to Cloud Run (project `plain-batch-renderer`, region `europe-west3`). It builds the code of a regeneration one time with [`deploy/Dockerfile`](deploy/Dockerfile) and pushes the image. There are two places:
 
-- **The preview of a pull request.** After each successful regeneration of the head commit of an open pull request, the code runs at an address of its own. It is separate from the previews of other pull requests and from the production. The workflow writes the address as a comment on the pull request. When the pull request closes, its preview is removed.
+- **The preview of a pull request.** After each successful regeneration of the head commit of an open pull request, the code runs at an address of its own. It is separate from the previews of other pull requests and from the production. The workflow writes the address as a comment on the pull request. The next deploy after the close of a pull request removes its preview.
 - **The production** (the service `shortee`). After the merge of a pull request, the image of its last successful regeneration goes to production: the same code as in the preview, with no new regeneration. The workflow writes a second comment on the merged pull request. If the head commit of the pull request has no successful regeneration, the production is not changed.
 
 The workflow runs by itself, always with the workflow file of the main branch. It can also be run by hand: on the main branch for the production, on the branch of an open pull request for its preview.
