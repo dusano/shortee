@@ -89,14 +89,12 @@ jobs:
           echo "Commit:   $(jq -r .spec_commit <<<"${record}")"
           echo "Renderer: $(jq -r '"\(.renderer) (\(.model))"' <<<"${record}")"
           echo "Ended:    $(jq -r .ended_at <<<"${record}")"
-          echo "Cost:     \$$(jq -r .cost_usd <<<"${record}")"
           if [ "$(jq -r .spec_commit <<<"${record}")" != "${COMMIT}" ]; then
             echo "::warning::The render is of commit $(jq -r '.spec_commit[0:7]' <<<"${record}"), not of the deployed commit ${COMMIT:0:7}."
           fi
           {
             echo "id=$(jq -r .render_id <<<"${record}")"
             echo "commit=$(jq -r .spec_commit <<<"${record}")"
-            echo "cost=$(jq -r .cost_usd <<<"${record}")"
           } >> "$GITHUB_OUTPUT"
 
       - name: Download the code
