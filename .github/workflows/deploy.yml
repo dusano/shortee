@@ -128,6 +128,26 @@ jobs:
             echo "branch=${branch}"
           } >> "$GITHUB_OUTPUT"
 
+      # Tells the pull request that the deploy of its preview started. The result comes in a second comment,
+      # at the end of the job. An error here does not stop the deploy.
+      - name: Comment that the preview deploy started
+        if: steps.target.outputs.target == 'preview'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ steps.target.outputs.pr }}
+          COMMIT: ${{ steps.target.outputs.commit }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          {
+            echo "### Preview deploy started"
+            echo
+            echo "The deploy of the regenerated code of commit \`${COMMIT:0:7}\` to the preview of this pull request started. A second comment gives the address, usually after about one minute."
+            echo
+            echo "Run: ${RUN_URL}"
+          } > started.md
+          gh pr comment "${PR}" --body-file started.md || echo "::warning::Cannot comment on pull request #${PR}."
+
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         if: steps.target.outputs.target != '' || github.event_name == 'push'
         with:
