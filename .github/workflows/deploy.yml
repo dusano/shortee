@@ -323,7 +323,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       # Writes the result to the pull request and, for an open issue of a factory pull request (branch
-      # factory/issue-<number>), to the issue. A deploy with no pull request gets no comment.
+      # factory/issue-<number> or factory/issue-<number>-<short text>), to the issue. A deploy with no pull request gets no comment.
       - name: Comment on the pull request and the issue
         if: always() && steps.target.outputs.target != '' && steps.target.outputs.pr != ''
         env:
@@ -375,7 +375,7 @@ jobs:
 
           gh pr comment "${PR}" --body-file comment.md
           echo "Commented on pull request #${PR}."
-          if [[ "${BRANCH}" =~ ^factory/issue-([0-9]+)$ ]]; then
+          if [[ "${BRANCH}" =~ ^factory/issue-([0-9]+)(-[a-z0-9]+)*$ ]]; then
             issue="${BASH_REMATCH[1]}"
             if [ "$(gh issue view "${issue}" --json state --jq .state 2>/dev/null || true)" = OPEN ]; then
               gh issue comment "${issue}" --body-file comment.md
