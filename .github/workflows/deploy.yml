@@ -1,22 +1,38 @@
 # Deploys the regenerated code of shortee to Cloud Run.
-# The factory regenerates the code into the renders bucket; this workflow takes the render of the commit
-# being deployed (or the render given as input), builds its image, pushes it and deploys it.
-# It runs by itself when a regeneration succeeds: the factory's GitHub App then completes the check
-# `Regeneration` on the regenerated commit. It can also be run by hand on the branch to deploy.
+#
+# There are two places:
+# - The preview of a pull request. After each successful regeneration of the head commit of an open pull
+#   request, the code runs at an address of its own (the tag `pr-<number>` of the service
+#   `shortee-preview`). It is separate from the previews of other pull requests and from the production.
+# - The production (the service `shortee`). After the merge of a pull request, the image of its last
+#   successful regeneration is deployed there: the same code as in the preview, with no new regeneration.
+#   A successful regeneration of the head commit of the main branch is deployed there too.
+#
+# The factory regenerates the code into the renders bucket; this workflow takes it from there.
+# It runs by itself, always with the workflow file of the main branch. It can also be run by hand: on
+# the main branch for the production, on the branch of an open pull request for its preview.
 # The job runs in the environment `deploy`, the only one that can impersonate the deployer account
 # (see Codeplain-ai/plain-renderer-infra, apps.json).
 name: deploy
-run-name: deploy ${{ github.event_name == 'check_run' && format('after the regeneration of {0}', github.event.check_run.head_branch) || github.ref_name }}
+run-name: >-
+  deploy ${{ github.event_name == 'check_run' && 'after a regeneration'
+  || github.event_name == 'pull_request_target' && format('at the close of pull request {0}', github.event.pull_request.number)
+  || github.ref_name }}
 
 on:
-  # GitHub runs this for every completed check of the repository, always with the workflow file of main;
-  # the job's condition keeps only the factory's successful `Regeneration` check.
+  # GitHub runs this for every completed check of the repository; the job's condition keeps only the
+  # factory's successful `Regeneration` check.
   check_run:
     types: [completed]
+  # The close of a pull request, merged or not. This event uses the workflow file and the code of the
+  # main branch, also for a pull request from a fork. The job never checks out or runs the code of the
+  # pull request: it uses only its number, its head commit and whether it was merged.
+  pull_request_target:
+    types: [closed]
   workflow_dispatch:
     inputs:
       render:
-        description: Render to deploy (a folder under renders/plainlang-shortee/). Empty = the newest successful render of this commit
+        description: Regeneration to deploy (a folder under renders/plainlang-shortee/). Empty = the newest successful regeneration of this commit
         type: string
         required: false
 
@@ -35,6 +51,7 @@ env:
   PROJECT_ID: plain-batch-renderer
   REGION: europe-west3
   SERVICE: shortee
+  PREVIEW_SERVICE: shortee-preview
   RENDERS: gs://plain-batch-renderer-renders/renders/plainlang-shortee
 
 jobs:
@@ -43,6 +60,7 @@ jobs:
     # can start a deploy with a check of this name.
     if: >-
       github.event_name == 'workflow_dispatch' ||
+      github.event_name == 'pull_request_target' ||
       (github.event.check_run.name == 'Regeneration' &&
        github.event.check_run.conclusion == 'success' &&
        github.event.check_run.app.id == 5892939)
@@ -51,53 +69,148 @@ jobs:
       name: deploy
       url: ${{ steps.deploy.outputs.url }}
     steps:
+      # The files of the main branch (for a run by hand: of its branch). Only deploy/Dockerfile is used.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # Decides where the code goes: `production`, `preview` (with the pull request) or nowhere.
+      - name: Find the target
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EVENT: ${{ github.event_name }}
+          MAIN: ${{ github.event.repository.default_branch }}
+          CHECK_COMMIT: ${{ github.event.check_run.head_sha }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_COMMIT: ${{ github.event.pull_request.head.sha }}
+          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
+          PR_MERGED: ${{ github.event.pull_request.merged }}
+        run: |
+          set -euo pipefail
+          target="" pr="" commit="" branch=""
+          case "${EVENT}" in
+            pull_request_target)
+              pr="${PR_NUMBER}" commit="${PR_COMMIT}" branch="${PR_BRANCH}"
+              if [ "${PR_MERGED}" = true ]; then target=production; fi
+              ;;
+            check_run)
+              commit="${CHECK_COMMIT}"
+              # The open pull request of this repository whose head is the regenerated commit.
+              found="$(gh api "repos/${GH_REPO}/commits/${commit}/pulls" | jq -r --arg c "${commit}" --arg r "${GH_REPO}" \
+                '[.[] | select(.state == "open" and .head.sha == $c and .head.repo.full_name == $r)][0] | select(. != null) | "\(.number) \(.head.ref)"')"
+              if [ -n "${found}" ]; then
+                target=preview pr="${found%% *}" branch="${found#* }"
+              elif [ "${commit}" = "${GITHUB_SHA}" ]; then # for this event GITHUB_SHA is the head of the main branch
+                target=production branch="${MAIN}"
+              else
+                echo "::notice::Commit ${commit:0:7} is not the head of an open pull request or of ${MAIN}: nothing is deployed."
+              fi
+              ;;
+            workflow_dispatch)
+              commit="${GITHUB_SHA}" branch="${GITHUB_REF_NAME}"
+              if [ "${branch}" = "${MAIN}" ]; then
+                target=production
+              else
+                pr="$(gh pr list --head "${branch}" --state open --json number --jq '.[0].number // empty')"
+                [ -n "${pr}" ] || { echo "::error::The branch ${branch} has no open pull request. Run on ${MAIN} for the production, or on the branch of an open pull request for its preview."; exit 1; }
+                target=preview
+              fi
+              ;;
+          esac
+          echo "Target: ${target:-none}; pull request: ${pr:-none}; commit: ${commit:0:7}"
+          {
+            echo "target=${target}"
+            echo "pr=${pr}"
+            echo "commit=${commit}"
+            echo "branch=${branch}"
+          } >> "$GITHUB_OUTPUT"
+
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
+        if: steps.target.outputs.target != '' || github.event_name == 'pull_request_target'
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
+        if: steps.target.outputs.target != '' || github.event_name == 'pull_request_target'
 
-      - name: Find the render
+      # A closed pull request needs no preview. An error here does not stop a deploy to the production.
+      - name: Remove the preview of the closed pull request
+        if: github.event_name == 'pull_request_target'
+        env:
+          TAG: pr-${{ steps.target.outputs.pr }}
+        run: |
+          set -uo pipefail
+          tags="$(gcloud run services describe "${PREVIEW_SERVICE}" --project "${PROJECT_ID}" --region "${REGION}" --format json | jq -r '.status.traffic[]?.tag // empty')" \
+            || { echo "::warning::Cannot read the previews."; exit 0; }
+          if grep -qx "${TAG}" <<<"${tags}"; then
+            gcloud run services update-traffic "${PREVIEW_SERVICE}" --project "${PROJECT_ID}" --region "${REGION}" --remove-tags "${TAG}" --quiet \
+              && echo "The preview ${TAG} is removed." || echo "::warning::Cannot remove the preview ${TAG}."
+          else
+            echo "The pull request has no preview."
+          fi
+
+      - name: Find the regeneration
         id: render
+        if: steps.target.outputs.target != ''
         env:
           RENDER: ${{ inputs.render }}
-          # The regenerated commit; for a manual run, the head of the branch it runs on.
-          COMMIT: ${{ github.event.check_run.head_sha || github.sha }}
+          COMMIT: ${{ steps.target.outputs.commit }}
+          EVENT: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          echo "::group::Records of the renders in ${RENDERS}"
-          # Each render folder has record.json; a running render has none yet.
+          echo "::group::Records of the regenerations in ${RENDERS}"
+          # Each folder of a regeneration has record.json; a regeneration in work has none yet.
           gcloud storage cat "${RENDERS}/*/record.json" | jq -s '.' > records.json
           jq -r '.[] | "\(.render_id)  \(.status)  \(.spec_commit[0:7])  \(.ended_at)"' records.json
           echo "::endgroup::"
 
           if [ -n "${RENDER}" ]; then
             record="$(jq -c --arg id "${RENDER}" '.[] | select(.render_id == $id)' records.json)"
-            [ -n "${record}" ] || { echo "::error::The render ${RENDER} has no record.json in ${RENDERS}: it does not exist or has not ended."; exit 1; }
+            [ -n "${record}" ] || { echo "::error::The regeneration ${RENDER} has no record.json in ${RENDERS}: it does not exist or has not ended."; exit 1; }
           else
             record="$(jq -c --arg c "${COMMIT}" '[.[] | select(.spec_commit == $c and .status == "success")] | sort_by(.ended_at) | last // empty' records.json)"
-            [ -n "${record}" ] || { echo "::error::No successful render of commit ${COMMIT:0:7}. Regenerate this commit first, or give a render as input."; exit 1; }
+            if [ -z "${record}" ] && [ "${EVENT}" = pull_request_target ]; then
+              # A merged pull request with no regenerated code, for example one that changes only a workflow.
+              echo "::notice::Commit ${COMMIT:0:7} has no successful regeneration: the production is not changed."
+              exit 0
+            fi
+            [ -n "${record}" ] || { echo "::error::No successful regeneration of commit ${COMMIT:0:7}. Regenerate this commit first, or give a regeneration as input."; exit 1; }
           fi
 
           status="$(jq -r .status <<<"${record}")"
-          [ "${status}" = success ] || { echo "::error::The render $(jq -r .render_id <<<"${record}") has status ${status}."; exit 1; }
+          [ "${status}" = success ] || { echo "::error::The regeneration $(jq -r .render_id <<<"${record}") has status ${status}."; exit 1; }
 
-          echo "Render:   $(jq -r .render_id <<<"${record}")"
-          echo "Commit:   $(jq -r .spec_commit <<<"${record}")"
-          echo "Renderer: $(jq -r '"\(.renderer) (\(.model))"' <<<"${record}")"
-          echo "Ended:    $(jq -r .ended_at <<<"${record}")"
+          echo "Regeneration: $(jq -r .render_id <<<"${record}")"
+          echo "Commit:       $(jq -r .spec_commit <<<"${record}")"
+          echo "Agent:        $(jq -r '"\(.renderer) (\(.model))"' <<<"${record}")"
+          echo "Ended:        $(jq -r .ended_at <<<"${record}")"
           if [ "$(jq -r .spec_commit <<<"${record}")" != "${COMMIT}" ]; then
-            echo "::warning::The render is of commit $(jq -r '.spec_commit[0:7]' <<<"${record}"), not of the deployed commit ${COMMIT:0:7}."
+            echo "::warning::The regeneration is of commit $(jq -r '.spec_commit[0:7]' <<<"${record}"), not of the deployed commit ${COMMIT:0:7}."
           fi
           {
             echo "id=$(jq -r .render_id <<<"${record}")"
             echo "commit=$(jq -r .spec_commit <<<"${record}")"
           } >> "$GITHUB_OUTPUT"
 
+      # The image of a regeneration is built one time. The production gets the image that the preview ran.
+      - name: Find the image
+        id: image
+        if: steps.render.outputs.id != ''
+        env:
+          IMAGE: ${{ vars.IMAGE_REPOSITORY }}/${{ env.SERVICE }}:${{ steps.render.outputs.id }}
+        run: |
+          set -uo pipefail
+          digest="$(gcloud artifacts docker images describe "${IMAGE}" --format 'value(image_summary.digest)' 2>/dev/null || true)"
+          if [ -n "${digest}" ]; then
+            echo "The image of this regeneration exists: ${IMAGE%:*}@${digest}"
+            echo "digest=${IMAGE%:*}@${digest}" >> "$GITHUB_OUTPUT"
+          else
+            echo "This regeneration has no image yet: the next steps build it."
+          fi
+
       - name: Download the code
+        if: steps.render.outputs.id != '' && steps.image.outputs.digest == ''
         env:
           RENDER: ${{ steps.render.outputs.id }}
         run: |
@@ -107,10 +220,11 @@ jobs:
           echo "::group::Files"
           (cd "$RUNNER_TEMP/code" && find . -type f | sort)
           echo "::endgroup::"
-          [ -f "$RUNNER_TEMP/code/package.json" ] || { echo "::error::The render has no code/package.json."; exit 1; }
+          [ -f "$RUNNER_TEMP/code/package.json" ] || { echo "::error::The regeneration has no code/package.json."; exit 1; }
 
-      - name: Build the image
-        id: build
+      - name: Build and push the image
+        id: push
+        if: steps.render.outputs.id != '' && steps.image.outputs.digest == ''
         env:
           IMAGE: ${{ vars.IMAGE_REPOSITORY }}/${{ env.SERVICE }}:${{ steps.render.outputs.id }}
         run: |
@@ -120,14 +234,6 @@ jobs:
             --label "org.opencontainers.image.revision=${{ steps.render.outputs.commit }}" \
             --label "render=${{ steps.render.outputs.id }}" \
             "$RUNNER_TEMP/code"
-          echo "image=${IMAGE}" >> "$GITHUB_OUTPUT"
-
-      - name: Push the image
-        id: push
-        env:
-          IMAGE: ${{ steps.build.outputs.image }}
-        run: |
-          set -euo pipefail
           gcloud auth configure-docker "${REGION}-docker.pkg.dev" --quiet
           docker push "${IMAGE}"
           digest="$(docker inspect --format '{{index .RepoDigests 0}}' "${IMAGE}")"
@@ -136,19 +242,41 @@ jobs:
 
       - name: Deploy to Cloud Run
         id: deploy
+        if: steps.render.outputs.id != ''
         env:
-          IMAGE: ${{ steps.push.outputs.digest }}
+          IMAGE: ${{ steps.image.outputs.digest || steps.push.outputs.digest }}
+          TARGET: ${{ steps.target.outputs.target }}
+          TAG: pr-${{ steps.target.outputs.pr }}
         run: |
           set -euo pipefail
-          # Terraform owns the service and its settings; a deploy changes only the image and APP_BASE_URL.
-          url="$(gcloud run services describe "${SERVICE}" --project "${PROJECT_ID}" --region "${REGION}" --format 'value(status.url)')"
-          gcloud run deploy "${SERVICE}" --project "${PROJECT_ID}" --region "${REGION}" \
-            --image "${IMAGE}" \
-            --update-env-vars "APP_BASE_URL=${url}" \
-            --quiet
+          # Terraform owns the services and their settings; a deploy changes only the image, APP_BASE_URL
+          # and, for a preview, the tag of the pull request.
+          if [ "${TARGET}" = production ]; then
+            url="$(gcloud run services describe "${SERVICE}" --project "${PROJECT_ID}" --region "${REGION}" --format 'value(status.url)')"
+            gcloud run deploy "${SERVICE}" --project "${PROJECT_ID}" --region "${REGION}" \
+              --image "${IMAGE}" \
+              --update-env-vars "APP_BASE_URL=${url}" \
+              --quiet
+          else
+            # The address of a tag is the address of the service with `<tag>---` before the host.
+            base="$(gcloud run services describe "${PREVIEW_SERVICE}" --project "${PROJECT_ID}" --region "${REGION}" --format 'value(status.url)')"
+            url="https://${TAG}---${base#https://}"
+            # No traffic: the revision is reached only at the address of its tag.
+            gcloud run deploy "${PREVIEW_SERVICE}" --project "${PROJECT_ID}" --region "${REGION}" \
+              --image "${IMAGE}" \
+              --tag "${TAG}" --no-traffic \
+              --update-env-vars "APP_BASE_URL=${url}" \
+              --quiet
+            real="$(gcloud run services describe "${PREVIEW_SERVICE}" --project "${PROJECT_ID}" --region "${REGION}" --format json | jq -r --arg t "${TAG}" '[.status.traffic[]? | select(.tag == $t) | .url][0] // empty')"
+            if [ -n "${real}" ] && [ "${real}" != "${url}" ]; then
+              echo "::warning::Cloud Run gave the preview the address ${real}, not ${url}. The app has the second one as its APP_BASE_URL."
+              url="${real}"
+            fi
+          fi
           echo "url=${url}" >> "$GITHUB_OUTPUT"
 
       - name: Check the app
+        if: steps.render.outputs.id != ''
         env:
           URL: ${{ steps.deploy.outputs.url }}
         run: |
@@ -163,79 +291,87 @@ jobs:
           exit 1
 
       - name: Summary
-        if: always()
+        if: always() && steps.target.outputs.target != ''
         env:
           URL: ${{ steps.deploy.outputs.url }}
           RENDER: ${{ steps.render.outputs.id }}
-          COMMIT: ${{ steps.render.outputs.commit }}
-          IMAGE: ${{ steps.push.outputs.digest }}
-          BRANCH: ${{ github.event.check_run.head_branch || github.ref_name }}
-          TRIGGER: ${{ github.event_name == 'check_run' && 'the successful regeneration' || 'hand' }}
+          COMMIT: ${{ steps.render.outputs.commit || steps.target.outputs.commit }}
+          IMAGE: ${{ steps.image.outputs.digest || steps.push.outputs.digest }}
+          TARGET: ${{ steps.target.outputs.target }}
+          PR: ${{ steps.target.outputs.pr }}
+          BRANCH: ${{ steps.target.outputs.branch }}
+          TRIGGER: ${{ github.event_name == 'check_run' && 'a successful regeneration' || github.event_name == 'pull_request_target' && 'the merge of the pull request' || 'hand' }}
         run: |
           {
             echo "### Deploy of shortee"
             echo
             echo "| | |"
             echo "| --- | --- |"
+            echo "| Target | ${TARGET} |"
             echo "| App | ${URL:-not deployed} |"
-            echo "| Render | \`${RENDER:--}\` |"
-            echo "| Spec commit | \`${COMMIT:--}\` |"
+            echo "| Pull request | ${PR:+#}${PR:--} |"
+            echo "| Regeneration | \`${RENDER:--}\` |"
+            echo "| Memento commit | \`${COMMIT:--}\` |"
             echo "| Image | \`${IMAGE:--}\` |"
             echo "| Branch | \`${BRANCH}\` |"
             echo "| Started by | ${TRIGGER} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Writes the result to the open pull request of the branch and, for a factory pull request
-      # (branch factory/issue-<number>), to its issue. A branch with no pull request gets no comment.
+      # Writes the result to the pull request and, for an open issue of a factory pull request (branch
+      # factory/issue-<number>), to the issue. A deploy with no pull request gets no comment.
       - name: Comment on the pull request and the issue
-        if: always()
+        if: always() && steps.target.outputs.target != '' && steps.target.outputs.pr != ''
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           STATUS: ${{ job.status }}
+          TARGET: ${{ steps.target.outputs.target }}
+          PR: ${{ steps.target.outputs.pr }}
           URL: ${{ steps.deploy.outputs.url }}
           RENDER: ${{ steps.render.outputs.id }}
-          COMMIT: ${{ steps.render.outputs.commit || github.event.check_run.head_sha || github.sha }}
-          BRANCH: ${{ github.event.check_run.head_branch || github.ref_name }}
+          COMMIT: ${{ steps.render.outputs.commit || steps.target.outputs.commit }}
+          BRANCH: ${{ steps.target.outputs.branch }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
-          pr="$(gh pr list --head "${BRANCH}" --state open --json number --jq '.[0].number // empty')"
-          issue=""
-          if [[ "${BRANCH}" =~ ^factory/issue-([0-9]+)$ ]]; then issue="${BASH_REMATCH[1]}"; fi
-          if [ -z "${pr}" ] && [ -z "${issue}" ]; then
-            echo "The branch ${BRANCH} has no open pull request and no issue: no comment."
-            exit 0
-          fi
-
-          if [ "${STATUS}" = success ]; then
-            {
-              echo "### Deployed"
+          table() {
+            echo
+            echo "| | |"
+            echo "| --- | --- |"
+            echo "| Regeneration | \`${RENDER}\` |"
+            echo "| Run | ${RUN_URL} |"
+          }
+          {
+            if [ "${STATUS}" != success ]; then
+              echo "### Deploy failed (${TARGET})"
               echo
-              echo "The regenerated code of commit \`${COMMIT:0:7}\` is live at ${URL}"
-              echo
-              echo "| | |"
-              echo "| --- | --- |"
-              echo "| Branch | \`${BRANCH}\` |"
-              echo "| Render | \`${RENDER}\` |"
-              echo "| Run | ${RUN_URL} |"
-            } > comment.md
-          else
-            {
-              echo "### Deploy failed"
-              echo
-              echo "The deploy of commit \`${COMMIT:0:7}\` (branch \`${BRANCH}\`) did not finish: ${STATUS}."
-              [ -n "${URL}" ] && echo "The app at ${URL} may still run the previous version."
+              echo "The deploy of commit \`${COMMIT:0:7}\` did not finish: ${STATUS}."
+              if [ "${TARGET}" = production ]; then echo "The production can still run the earlier version."; fi
               echo
               echo "See the log of the run: ${RUN_URL}"
-            } > comment.md
-          fi
+            elif [ -z "${RENDER}" ]; then
+              echo "### Not deployed to production"
+              echo
+              echo "Commit \`${COMMIT:0:7}\` has no successful regeneration, so the production is not changed."
+            elif [ "${TARGET}" = production ]; then
+              echo "### Deployed to production"
+              echo
+              echo "The regenerated code of commit \`${COMMIT:0:7}\` is live at ${URL}"
+              table
+            else
+              echo "### Preview deployed"
+              echo
+              echo "The regenerated code of commit \`${COMMIT:0:7}\` runs at ${URL}"
+              echo
+              echo "This address is only for this pull request. It is not the production. After the merge, the same code goes to production."
+              table
+            fi
+          } > comment.md
 
-          if [ -n "${pr}" ]; then
-            gh pr comment "${pr}" --body-file comment.md
-            echo "Commented on pull request #${pr}."
-          fi
-          if [ -n "${issue}" ]; then
+          gh pr comment "${PR}" --body-file comment.md
+          echo "Commented on pull request #${PR}."
+          if [[ "${BRANCH}" =~ ^factory/issue-([0-9]+)$ ]]; then
+            issue="${BASH_REMATCH[1]}"
             if [ "$(gh issue view "${issue}" --json state --jq .state 2>/dev/null || true)" = OPEN ]; then
               gh issue comment "${issue}" --body-file comment.md
               echo "Commented on issue #${issue}."
