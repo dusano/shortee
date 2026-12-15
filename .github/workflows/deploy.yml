@@ -16,7 +16,7 @@
 name: deploy
 run-name: >-
   deploy ${{ github.event_name == 'check_run' && 'after a regeneration'
-  || github.event_name == 'pull_request_target' && format('at the close of pull request {0}', github.event.pull_request.number)
+  || github.event_name == 'push' && 'after a merge'
   || github.ref_name }}
 
 on:
@@ -24,11 +24,11 @@ on:
   # factory's successful `Regeneration` check.
   check_run:
     types: [completed]
-  # The close of a pull request, merged or not. This event uses the workflow file and the code of the
-  # main branch, also for a pull request from a fork. The job never checks out or runs the code of the
-  # pull request: it uses only its number, its head commit and whether it was merged.
-  pull_request_target:
-    types: [closed]
+  # The merge of a pull request is a push to the main branch. This event uses the workflow file of the
+  # main branch. (GitHub blocks the event pull_request_target in public repositories by default, so the
+  # workflow does not use it.)
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       render:
@@ -60,7 +60,7 @@ jobs:
     # can start a deploy with a check of this name.
     if: >-
       github.event_name == 'workflow_dispatch' ||
-      github.event_name == 'pull_request_target' ||
+      github.event_name == 'push' ||
       (github.event.check_run.name == 'Regeneration' &&
        github.event.check_run.conclusion == 'success' &&
        github.event.check_run.app.id == 5892939)
@@ -81,17 +81,20 @@ jobs:
           EVENT: ${{ github.event_name }}
           MAIN: ${{ github.event.repository.default_branch }}
           CHECK_COMMIT: ${{ github.event.check_run.head_sha }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          PR_COMMIT: ${{ github.event.pull_request.head.sha }}
-          PR_BRANCH: ${{ github.event.pull_request.head.ref }}
-          PR_MERGED: ${{ github.event.pull_request.merged }}
         run: |
           set -euo pipefail
           target="" pr="" commit="" branch=""
           case "${EVENT}" in
-            pull_request_target)
-              pr="${PR_NUMBER}" commit="${PR_COMMIT}" branch="${PR_BRANCH}"
-              if [ "${PR_MERGED}" = true ]; then target=production; fi
+            push)
+              # The pull request that this push merged. The deployed commit is the head of that pull request.
+              found="$(gh api "repos/${GH_REPO}/commits/${GITHUB_SHA}/pulls" | jq -r --arg c "${GITHUB_SHA}" \
+                '[.[] | select(.merged_at != null and .merge_commit_sha == $c)][0] | select(. != null) | "\(.number) \(.head.sha) \(.head.ref)"')"
+              if [ -n "${found}" ]; then
+                read -r pr commit branch <<<"${found}"
+                target=production
+              else
+                echo "::notice::This push did not merge a pull request: nothing is deployed."
+              fi
               ;;
             check_run)
               commit="${CHECK_COMMIT}"
@@ -126,29 +129,31 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
-        if: steps.target.outputs.target != '' || github.event_name == 'pull_request_target'
+        if: steps.target.outputs.target != '' || github.event_name == 'push'
         with:
           workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
           service_account: ${{ vars.GCP_SERVICE_ACCOUNT }}
 
       - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db # v3.0.1
-        if: steps.target.outputs.target != '' || github.event_name == 'pull_request_target'
+        if: steps.target.outputs.target != '' || github.event_name == 'push'
 
-      # A closed pull request needs no preview. An error here does not stop a deploy to the production.
-      - name: Remove the preview of the closed pull request
-        if: github.event_name == 'pull_request_target'
+      # A pull request that is not open needs no preview. An error here does not stop a deploy.
+      - name: Remove the previews of closed pull requests
+        if: steps.target.outputs.target != '' || github.event_name == 'push'
         env:
-          TAG: pr-${{ steps.target.outputs.pr }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
         run: |
           set -uo pipefail
-          tags="$(gcloud run services describe "${PREVIEW_SERVICE}" --project "${PROJECT_ID}" --region "${REGION}" --format json | jq -r '.status.traffic[]?.tag // empty')" \
+          service="$(gcloud run services describe "${PREVIEW_SERVICE}" --project "${PROJECT_ID}" --region "${REGION}" --format json)" \
             || { echo "::warning::Cannot read the previews."; exit 0; }
-          if grep -qx "${TAG}" <<<"${tags}"; then
-            gcloud run services update-traffic "${PREVIEW_SERVICE}" --project "${PROJECT_ID}" --region "${REGION}" --remove-tags "${TAG}" --quiet \
-              && echo "The preview ${TAG} is removed." || echo "::warning::Cannot remove the preview ${TAG}."
-          else
-            echo "The pull request has no preview."
-          fi
+          for tag in $(jq -r '.status.traffic[]?.tag // empty' <<<"${service}" | grep -E '^pr-[0-9]+$' || true); do
+            state="$(gh pr view "${tag#pr-}" --json state --jq .state 2>/dev/null || true)"
+            if [ "${state}" = CLOSED ] || [ "${state}" = MERGED ]; then
+              gcloud run services update-traffic "${PREVIEW_SERVICE}" --project "${PROJECT_ID}" --region "${REGION}" --remove-tags "${tag}" --quiet > /dev/null \
+                && echo "The preview ${tag} is removed." || echo "::warning::Cannot remove the preview ${tag}."
+            fi
+          done
 
       - name: Find the regeneration
         id: render
@@ -170,7 +175,7 @@ jobs:
             [ -n "${record}" ] || { echo "::error::The regeneration ${RENDER} has no record.json in ${RENDERS}: it does not exist or has not ended."; exit 1; }
           else
             record="$(jq -c --arg c "${COMMIT}" '[.[] | select(.spec_commit == $c and .status == "success")] | sort_by(.ended_at) | last // empty' records.json)"
-            if [ -z "${record}" ] && [ "${EVENT}" = pull_request_target ]; then
+            if [ -z "${record}" ] && [ "${EVENT}" = push ]; then
               # A merged pull request with no regenerated code, for example one that changes only a workflow.
               echo "::notice::Commit ${COMMIT:0:7} has no successful regeneration: the production is not changed."
               exit 0
@@ -300,7 +305,7 @@ jobs:
           TARGET: ${{ steps.target.outputs.target }}
           PR: ${{ steps.target.outputs.pr }}
           BRANCH: ${{ steps.target.outputs.branch }}
-          TRIGGER: ${{ github.event_name == 'check_run' && 'a successful regeneration' || github.event_name == 'pull_request_target' && 'the merge of the pull request' || 'hand' }}
+          TRIGGER: ${{ github.event_name == 'check_run' && 'a successful regeneration' || github.event_name == 'push' && 'the merge of the pull request' || 'hand' }}
         run: |
           {
             echo "### Deploy of shortee"
