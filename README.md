@@ -17,8 +17,13 @@ The regenerative software factory regenerates the code from the memento.
 
 ## Deployment
 
-The workflow [`deploy`](.github/workflows/deploy.yml) deploys the regenerated code to Cloud Run (project `plain-batch-renderer`, region `europe-west3`, service `shortee`). It runs by itself after each successful regeneration, when the factory completes the check `Regeneration` on the regenerated commit. It can also be run by hand on the branch to deploy. It takes the newest successful render of that commit from `gs://plain-batch-renderer-renders/renders/plainlang-shortee/`, or the render given as input. It builds the code with [`deploy/Dockerfile`](deploy/Dockerfile), pushes the image and deploys it. The run's summary has the app's address.
+The workflow [`deploy`](.github/workflows/deploy.yml) deploys the regenerated code to Cloud Run (project `plain-batch-renderer`, region `europe-west3`). It builds the code of a regeneration one time with [`deploy/Dockerfile`](deploy/Dockerfile) and pushes the image. There are two places:
+
+- **The preview of a pull request.** After each successful regeneration of the head commit of an open pull request, the code runs at an address of its own. It is separate from the previews of other pull requests and from the production. The workflow writes the address as a comment on the pull request. When the pull request closes, its preview is removed.
+- **The production** (the service `shortee`). After the merge of a pull request, the image of its last successful regeneration goes to production: the same code as in the preview, with no new regeneration. The workflow writes a second comment on the merged pull request. If the head commit of the pull request has no successful regeneration, the production is not changed.
+
+The workflow runs by itself, always with the workflow file of the main branch. It can also be run by hand: on the main branch for the production, on the branch of an open pull request for its preview.
 
 - The job runs in the environment `deploy`. Its variables name the sign-in provider, the deployer account and the image repository.
-- The service, its settings and the deployer account are in `Codeplain-ai/plain-renderer-infra` (`apps.json`, module `factory_app`). A deploy changes only the image and `APP_BASE_URL`.
-- The app keeps its data in memory, so a deploy or a restart loses it, and the service runs at most one instance.
+- The two services (`shortee` and `shortee-preview`), their settings and the deployer account are in `Codeplain-ai/plain-renderer-infra` (`apps.json`, module `factory_app`). A deploy changes only the image, `APP_BASE_URL` and, for a preview, the tag of the pull request.
+- The app keeps its data in memory, so a deploy or a restart loses it. The production and each preview run at most one instance.
