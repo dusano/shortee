@@ -1,8 +1,8 @@
 ---
 description: Shortee URL shortener - home page form that creates short URLs and the result panel to copy them, and the /<alias> redirect.
-import:
+imports:
   - shortee-stack
-requires:
+base:
   - app-shell
 ---
 

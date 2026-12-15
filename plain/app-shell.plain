@@ -1,6 +1,6 @@
 ---
 description: Shortee page shell - home hero, layout and fallback pages.
-import:
+imports:
   - shortee-stack
 ---
 
