@@ -38,9 +38,8 @@ on:
 
 permissions:
   contents: read
-  id-token: write
-  pull-requests: write # the comment on the pull request
-  issues: write # the comment on the issue of a factory pull request
+  id-token: write # the signature for Google Cloud and for the factory
+  pull-requests: read # the pull request of a commit, and the state of a preview's pull request
 
 # One deploy at a time; a second one waits instead of cancelling the first.
 concurrency:
@@ -128,26 +127,6 @@ jobs:
             echo "branch=${branch}"
           } >> "$GITHUB_OUTPUT"
 
-      # Tells the pull request that the deploy of its preview started. The result comes in a second comment,
-      # at the end of the job. An error here does not stop the deploy.
-      - name: Comment that the preview deploy started
-        if: steps.target.outputs.target == 'preview'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          PR: ${{ steps.target.outputs.pr }}
-          COMMIT: ${{ steps.target.outputs.commit }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          {
-            echo "### Preview deploy started"
-            echo
-            echo "The deploy of the regenerated code of commit \`${COMMIT:0:7}\` to the preview of this pull request started. A second comment gives the address, usually after about one minute."
-            echo
-            echo "Run: ${RUN_URL}"
-          } > started.md
-          gh pr comment "${PR}" --body-file started.md || echo "::warning::Cannot comment on pull request #${PR}."
-
       - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093 # v3
         if: steps.target.outputs.target != '' || github.event_name == 'push'
         with:
@@ -217,6 +196,32 @@ jobs:
             echo "id=$(jq -r .render_id <<<"${record}")"
             echo "commit=$(jq -r .spec_commit <<<"${record}")"
           } >> "$GITHUB_OUTPUT"
+
+      # Tells the factory that the deploy started. The factory shows it in the status of the run of the issue
+      # (for a factory pull request) and writes the result after the last step. An error here does not stop the
+      # deploy.
+      - name: Tell the factory that the deploy started
+        if: steps.render.outputs.id != '' && steps.target.outputs.pr != ''
+        env:
+          SERVICE_HOST: ${{ secrets.REGENERATION_SERVICE_HOST }}
+          TARGET: ${{ steps.target.outputs.target }}
+          PR: ${{ steps.target.outputs.pr }}
+          STATE: started
+          URL: ""
+          RENDER: ${{ steps.render.outputs.id }}
+        run: |
+          set -uo pipefail
+          token="$(curl -s -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https%3A%2F%2Fregenerate.codeplain.ai" | jq -r .value)"
+          echo "::add-mask::${token}"
+          body="$(jq -nc --arg target "$TARGET" --argjson pr "$PR" --arg state "$STATE" --arg url "$URL" --arg id "$RENDER" \
+            '{target: $target, pull_request: $pr, state: $state}
+             + (if $url != "" then {url: $url} else {} end) + (if $id != "" then {regeneration_id: $id} else {} end)')"
+          status="$(curl -s -o answer.json -w '%{http_code}' -X POST -H "Authorization: Bearer ${token}" \
+            -H 'Content-Type: application/json' -d "$body" "https://${SERVICE_HOST}/deployed" || true)"
+          echo "Status: ${status}"
+          jq -r '.message // empty' answer.json 2>/dev/null || true
+          [ "$status" = 200 ] || echo "::warning::The factory did not accept the report of the deploy."
 
       # The image of a regeneration is built one time. The production gets the image that the preview ran.
       - name: Find the image
@@ -342,65 +347,30 @@ jobs:
             echo "| Started by | ${TRIGGER} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Writes the result to the pull request and, for an open issue of a factory pull request (branch
-      # factory/issue-<number> or factory/issue-<number>-<short text>), to the issue. A deploy with no pull request gets no comment.
-      - name: Comment on the pull request and the issue
-        if: always() && steps.target.outputs.target != '' && steps.target.outputs.pr != ''
+      # Tells the factory the result. The factory writes it to the status of the run of the issue and to the text
+      # of a factory pull request, or as a comment on a different pull request (the GitHub App is the author).
+      # A deploy with no pull request, and a merge with no regenerated code, are not reported.
+      - name: Tell the factory the result
+        if: >-
+          always() && steps.target.outputs.target != '' && steps.target.outputs.pr != '' &&
+          (steps.render.outputs.id != '' || job.status != 'success')
         env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          STATUS: ${{ job.status }}
+          SERVICE_HOST: ${{ secrets.REGENERATION_SERVICE_HOST }}
           TARGET: ${{ steps.target.outputs.target }}
           PR: ${{ steps.target.outputs.pr }}
-          URL: ${{ steps.deploy.outputs.url }}
+          STATE: ${{ job.status == 'success' && 'success' || 'failure' }}
+          URL: ${{ job.status == 'success' && steps.deploy.outputs.url || '' }}
           RENDER: ${{ steps.render.outputs.id }}
-          COMMIT: ${{ steps.render.outputs.commit || steps.target.outputs.commit }}
-          BRANCH: ${{ steps.target.outputs.branch }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          set -euo pipefail
-          table() {
-            echo
-            echo "| | |"
-            echo "| --- | --- |"
-            echo "| Regeneration | \`${RENDER}\` |"
-            echo "| Run | ${RUN_URL} |"
-          }
-          {
-            if [ "${STATUS}" != success ]; then
-              echo "### Deploy failed (${TARGET})"
-              echo
-              echo "The deploy of commit \`${COMMIT:0:7}\` did not finish: ${STATUS}."
-              if [ "${TARGET}" = production ]; then echo "The production can still run the earlier version."; fi
-              echo
-              echo "See the log of the run: ${RUN_URL}"
-            elif [ -z "${RENDER}" ]; then
-              echo "### Not deployed to production"
-              echo
-              echo "Commit \`${COMMIT:0:7}\` has no successful regeneration, so the production is not changed."
-            elif [ "${TARGET}" = production ]; then
-              echo "### Deployed to production"
-              echo
-              echo "The regenerated code of commit \`${COMMIT:0:7}\` is live at ${URL}"
-              table
-            else
-              echo "### Preview deployed"
-              echo
-              echo "The regenerated code of commit \`${COMMIT:0:7}\` runs at ${URL}"
-              echo
-              echo "This address is only for this pull request. It is not the production. After the merge, the same code goes to production."
-              table
-            fi
-          } > comment.md
-
-          gh pr comment "${PR}" --body-file comment.md
-          echo "Commented on pull request #${PR}."
-          if [[ "${BRANCH}" =~ ^factory/issue-([0-9]+)(-[a-z0-9]+)*$ ]]; then
-            issue="${BASH_REMATCH[1]}"
-            if [ "$(gh issue view "${issue}" --json state --jq .state 2>/dev/null || true)" = OPEN ]; then
-              gh issue comment "${issue}" --body-file comment.md
-              echo "Commented on issue #${issue}."
-            else
-              echo "Issue #${issue} is not open: no comment."
-            fi
-          fi
+          set -uo pipefail
+          token="$(curl -s -H "Authorization: bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            "${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https%3A%2F%2Fregenerate.codeplain.ai" | jq -r .value)"
+          echo "::add-mask::${token}"
+          body="$(jq -nc --arg target "$TARGET" --argjson pr "$PR" --arg state "$STATE" --arg url "$URL" --arg id "$RENDER" \
+            '{target: $target, pull_request: $pr, state: $state}
+             + (if $url != "" then {url: $url} else {} end) + (if $id != "" then {regeneration_id: $id} else {} end)')"
+          status="$(curl -s -o answer.json -w '%{http_code}' -X POST -H "Authorization: Bearer ${token}" \
+            -H 'Content-Type: application/json' -d "$body" "https://${SERVICE_HOST}/deployed" || true)"
+          echo "Status: ${status}"
+          jq -r '.message // empty' answer.json 2>/dev/null || true
+          [ "$status" = 200 ] || echo "::warning::The factory did not accept the report of the deploy."
