@@ -2,4 +2,6 @@
 # There is no key `output`: the regenerated code is not pushed to this repository.
 spec: plain/shortee.plain
 template: plain/template
-toolchain: node-22
+tools:
+  node: "22.24.0"
+  pnpm: "10.34.10"
