@@ -118,6 +118,7 @@ jobs:
       # The triage reads; it writes only the decision file (the check below fails on any change in the checkout).
       # Skill loads the rs-toolkit rules; plain-parser reads specs.
       - name: Run Claude Code
+        id: claude
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -128,6 +129,14 @@ jobs:
             --max-turns 80
             --add-dir ${{ runner.temp }}/factory
             --allowedTools "Read,Write,Glob,Grep,Skill,Bash(plain-parser:*),Bash(ls:*),Bash(cat:*),Bash(find:*),Bash(grep:*)"
+
+      # The action does not print Claude Code's own message when it fails (for example an API error).
+      - name: Show the error of Claude Code
+        if: failure() && steps.claude.outcome == 'failure'
+        env:
+          OUTPUT: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          jq -r '.[] | select(.type == "result") | "result: \(.result // "(none)")"' "$OUTPUT" || true
 
       - name: Check the decision
         id: result
