@@ -1,0 +1,88 @@
+// Writes the status of a factory run to an issue (or, for a pull request with no issue, to the pull request).
+//
+// The first comment of the factory on the issue is the status of the run: one line per step
+// (① triage, ② memento change, ③ regeneration, ④ preview, ⑤ production). Each call edits that comment; when a step ends
+// (success or failure), a short comment marks it too.
+//
+// Usage: node status.mjs <number> <step 1-5> <started|success|failure|skipped|waiting|escalated> [note]
+// Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_RUN_ID.
+
+const [number, stepArg, state, note = ''] = process.argv.slice(2);
+const step = Number(stepArg);
+const STEPS = ['triage', 'memento change', 'regeneration', 'preview', 'production'];
+const MARKS = ['①', '②', '③', '④', '⑤'];
+const ICONS = { pending: '⚪', started: '🟡', success: '🟢', failure: '🔴', skipped: '⚫', waiting: '⏸️', escalated: '🟣' };
+const MARKER = '<!-- factory-status -->';
+
+if (!number || !(step >= 1 && step <= 5) || !(state in ICONS) || state === 'pending') {
+  console.error('usage: status.mjs <number> <step 1-5> <started|success|failure|skipped|waiting|escalated> [note]');
+  process.exit(2);
+}
+
+const { GH_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL = 'https://github.com', GITHUB_RUN_ID } = process.env;
+const api = async (path, init = {}) => {
+  const res = await fetch(`https://api.github.com/repos/${GITHUB_REPOSITORY}${path}`, {
+    ...init,
+    headers: {
+      authorization: `Bearer ${GH_TOKEN}`,
+      accept: 'application/vnd.github+json',
+      'content-type': 'application/json',
+      ...init.headers,
+    },
+  });
+  if (!res.ok) throw new Error(`${init.method ?? 'GET'} ${path}: ${res.status} ${await res.text()}`);
+  return res.json();
+};
+
+const runUrl = `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`;
+
+// The state of the run is kept in the comment itself, as JSON in an HTML comment.
+const readState = (body) => {
+  const m = body.match(/<!-- factory-state (.*?) -->/s);
+  return m ? JSON.parse(m[1]) : null;
+};
+
+const render = (steps) =>
+  [
+    MARKER,
+    `<!-- factory-state ${JSON.stringify(steps)} -->`,
+    '**Factory run**',
+    '',
+    ...steps.map((s, i) => {
+      const detail = [s.note, s.run ? `[run](${s.run})` : ''].filter(Boolean).join(' · ');
+      return `${ICONS[s.state]} ${MARKS[i]} ${STEPS[i]}${detail ? ` — ${detail}` : ''}`;
+    }),
+  ].join('\n');
+
+async function findStatusComment() {
+  for (let page = 1; ; page++) {
+    const comments = await api(`/issues/${number}/comments?per_page=100&page=${page}`);
+    const found = comments.find((c) => c.body?.startsWith(MARKER));
+    if (found || comments.length < 100) return found;
+  }
+}
+
+try {
+  const existing = await findStatusComment();
+  const fresh = STEPS.map(() => ({ state: 'pending', note: '', run: '' }));
+  // A new triage starts a new run: the later steps go back to pending.
+  let steps = existing ? readState(existing.body) ?? fresh : fresh;
+  if (step === 1 && state === 'started') steps = fresh;
+  steps[step - 1] = { state, note, run: runUrl };
+
+  const body = render(steps);
+  if (existing) {
+    await api(`/issues/comments/${existing.id}`, { method: 'PATCH', body: JSON.stringify({ body }) });
+  } else {
+    await api(`/issues/${number}/comments`, { method: 'POST', body: JSON.stringify({ body }) });
+  }
+
+  if (state === 'success' || state === 'failure') {
+    const line = `${ICONS[state]} ${MARKS[step - 1]} ${STEPS[step - 1]}: ${state}${note ? ` — ${note}` : ''} ([run](${runUrl}))`;
+    await api(`/issues/${number}/comments`, { method: 'POST', body: JSON.stringify({ body: line }) });
+  }
+  console.log(`#${number}: ${MARKS[step - 1]} ${STEPS[step - 1]} ${state}${note ? ` (${note})` : ''}`);
+} catch (err) {
+  // The status is a report: an error here never fails the factory.
+  console.log(`::warning::Cannot write the status to #${number}: ${err.message}`);
+}

@@ -1,47 +1,267 @@
-# Step ① of the factory, first test version: only checks who started the run.
+# Step ① of the factory: the triage of an issue.
 #
-# When the label `factory` is added to an issue, the job checks that the user who added it can write to the
-# repository, and comments the result on the issue. Nothing else happens yet.
+# A run starts when the label `factory` is added to an issue, or when the issue author or a maintainer
+# comments on an issue that waits for answers (label `factory:needs-info`). Claude Code reads the issue and its
+# comments, and the memento, and decides (the prompt is .github/factory/triage-prompt.md):
 #
-# The full version (spec change, pull request, regeneration) is in .github/factory/factory-issue.full.yml,
-# outside .github/workflows so that GitHub does not run it.
+# - implement: the request is clear. The factory comments what it would implement and the details it would
+#   decide. (The memento change, step ②, is not part of the factory yet.)
+# - clarify: the factory comments its questions on the issue and adds the label `factory:needs-info`. The next
+#   answer starts the next round. There are at most 3 rounds; in the last one the factory must decide.
+# - escalate: the request is not straightforward (architecture, security, size). The factory comments why
+#   and what a developer has to decide, and replaces the label `factory` with `factory:needs-developer`.
+#
+# Only a user who can write to the repository can add the label. The job that runs Claude Code can only read
+# the repository and changes nothing: the text of an issue comes from its author. A separate job checks the
+# decision and writes it to the issue.
 name: factory-issue
 run-name: "factory: issue #${{ github.event.issue.number }}"
 
 on:
   issues:
     types: [labeled]
+  issue_comment:
+    types: [created]
 
 permissions:
   contents: read
 
+env:
+  MAX_ROUNDS: 3
+
 jobs:
-  authorize:
-    if: github.event.label.name == 'factory'
+  gate:
+    # A label `factory` on an issue, or a comment by a person on an issue that waits for answers.
+    if: >-
+      (github.event_name == 'issues' && github.event.label.name == 'factory') ||
+      (github.event_name == 'issue_comment' && !github.event.issue.pull_request &&
+       github.event.comment.user.type != 'Bot' &&
+       contains(github.event.issue.labels.*.name, 'factory:needs-info'))
     runs-on: ubuntu-latest
     permissions:
       issues: write
     env:
       GH_TOKEN: ${{ github.token }}
-      SENDER: ${{ github.event.sender.login }}
       ISSUE: ${{ github.event.issue.number }}
+      EVENT: ${{ github.event_name }}
+      ACTOR: ${{ github.event_name == 'issues' && github.event.sender.login || github.event.comment.user.login }}
+      AUTHOR: ${{ github.event.issue.user.login }}
     steps:
-      - name: Check the permission of the user who added the label
-        id: permission
+      - name: Check who started the run
         run: |
           set -euo pipefail
-          permission="$(gh api "repos/${GITHUB_REPOSITORY}/collaborators/${SENDER}/permission" --jq .permission)"
-          echo "${SENDER}: ${permission}"
-          echo "permission=${permission}" >> "$GITHUB_OUTPUT"
-          case "${permission}" in
-            admin|maintain|write) ;;
-            *) echo "::error::${SENDER} cannot write to the repository, so the label does not start the factory."; exit 1 ;;
-          esac
+          permission="$(gh api "repos/${GITHUB_REPOSITORY}/collaborators/${ACTOR}/permission" --jq .permission)"
+          echo "${ACTOR}: ${permission}"
+          case "${permission}" in admin|maintain|write) exit 0 ;; esac
+          if [ "${EVENT}" = issue_comment ] && [ "${ACTOR}" = "${AUTHOR}" ]; then
+            echo "${ACTOR} is the author of the issue."
+            exit 0
+          fi
+          echo "::error::${ACTOR} cannot start the factory on this issue."
+          exit 1
 
-      - name: Comment on the issue
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/factory
+
+      - name: Status
+        run: node .github/factory/status.mjs "$ISSUE" 1 started "Claude Code reads the issue and decides"
+
+  triage:
+    needs: gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    concurrency:
+      group: factory-issue-${{ github.event.issue.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      issues: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # rs-toolkit gives the triage the ***plain rules (the skill load-plain-reference) and plain-parser.
+      - id: setup
+        uses: ./.github/actions/factory-setup
+
+      # The issue goes to the agent as a file, never as part of a command or of the prompt.
+      - name: Write the issue and the prompt
+        id: input
         env:
-          PERMISSION: ${{ steps.permission.outputs.permission }}
-          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          SPEC: ${{ steps.setup.outputs.spec }}
         run: |
-          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" \
-            --body "🏭 The factory would start here: @${SENDER} (${PERMISSION}) added the label \`factory\`. ([run](${RUN}))"
+          set -euo pipefail
+          out="$RUNNER_TEMP/factory"
+          mkdir -p "$out"
+          line="$(node .github/factory/issue.mjs "$ISSUE" "$out/issue.md")"
+          round="${line#round=}"
+          echo "Round $round of $MAX_ROUNDS"
+          echo "round=$round" >> "$GITHUB_OUTPUT"
+          [ "$round" -le "$MAX_ROUNDS" ] || { echo "::error::Round $round is past the last round ($MAX_ROUNDS)."; exit 1; }
+          python3 - "$out" "$round" <<'EOF'
+          import os, sys
+          out, round_ = sys.argv[1], sys.argv[2]
+          text = open('.github/factory/triage-prompt.md').read()
+          for key, value in {
+              'ISSUE_FILE': f'{out}/issue.md', 'ISSUE': os.environ['ISSUE'], 'ROUND': round_,
+              'MAX_ROUNDS': os.environ['MAX_ROUNDS'], 'SPEC': os.environ['SPEC'], 'OUT_DIR': out,
+          }.items():
+              text = text.replace('{{' + key + '}}', value)
+          open(f'{out}/prompt.md', 'w').write(text)
+          EOF
+
+      # The triage reads; it writes only the decision file (the check below fails on any change in the checkout).
+      # Skill loads the rs-toolkit rules; plain-parser reads specs.
+      - name: Run Claude Code
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          prompt: Read the file ${{ runner.temp }}/factory/prompt.md and follow its instructions.
+          claude_args: >-
+            --model ${{ vars.FACTORY_MODEL || 'claude-opus-5-6' }}
+            --max-turns 80
+            --add-dir ${{ runner.temp }}/factory
+            --allowedTools "Read,Write,Glob,Grep,Skill,Bash(plain-parser:*),Bash(ls:*),Bash(cat:*),Bash(find:*),Bash(grep:*)"
+
+      - name: Check the decision
+        id: result
+        env:
+          ROUND: ${{ steps.input.outputs.round }}
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/factory/decision.json"
+          [ -f "$d" ] || { echo "::error::Claude Code wrote no decision.json."; exit 1; }
+          jq . "$d"
+          changed="$(git status --porcelain --untracked-files=all)"
+          [ -z "$changed" ] || { echo "::error::The triage changed files in the repository:"; echo "$changed"; exit 1; }
+          decision="$(jq -r '.decision' "$d")"
+          case "$decision" in
+            implement)
+              [ -n "$(jq -r '.summary' "$d")" ] || { echo "::error::An implement decision needs a summary."; exit 1; }
+              ;;
+            clarify)
+              [ "$ROUND" -lt "$MAX_ROUNDS" ] || { echo "::error::Round $ROUND is the last one: clarify is not allowed."; exit 1; }
+              n="$(jq '.questions | length' "$d")"
+              [ "$n" -ge 1 ] && [ "$n" -le 5 ] || { echo "::error::A clarify decision needs 1 to 5 questions, not $n."; exit 1; }
+              ;;
+            escalate)
+              [ -n "$(jq -r '.explanation' "$d")" ] || { echo "::error::An escalate decision needs an explanation."; exit 1; }
+              ;;
+            *) echo "::error::Unknown decision: $decision"; exit 1 ;;
+          esac
+          echo "decision=$decision" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: triage
+          path: |
+            ${{ runner.temp }}/factory/decision.json
+            ${{ runner.temp }}/factory/issue.md
+          if-no-files-found: error
+    outputs:
+      decision: ${{ steps.result.outputs.decision }}
+      round: ${{ steps.input.outputs.round }}
+
+  report:
+    needs: triage
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE: ${{ github.event.issue.number }}
+      DECISION: ${{ needs.triage.outputs.decision }}
+      ROUND: ${{ needs.triage.outputs.round }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/factory
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: triage
+          path: ${{ runner.temp }}/factory
+
+      - name: Make sure the labels exist
+        run: |
+          gh label create "factory:needs-info" --color FBCA04 --description "The factory waits for answers to its questions." 2>/dev/null || true
+          gh label create "factory:needs-developer" --color D93F0B --description "The factory handed the issue to a developer." 2>/dev/null || true
+
+      - name: Report the implement decision
+        if: env.DECISION == 'implement'
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/factory/decision.json"
+          {
+            echo "**The factory would implement this issue**"
+            echo
+            jq -r '.summary' "$d"
+            if [ "$(jq '.decisions | length' "$d")" -gt 0 ]; then
+              echo
+              echo "Details the issue does not state, which the factory would decide:"
+              echo
+              jq -r '.decisions[] | "- \(.)"' "$d"
+            fi
+            echo
+            echo "The memento change (step ②) is not part of the factory yet."
+          } > "$RUNNER_TEMP/factory/comment.md"
+          gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/factory/comment.md"
+          gh issue edit "$ISSUE" --remove-label "factory:needs-info" 2>/dev/null || true
+          node .github/factory/status.mjs "$ISSUE" 1 success "implement"
+
+      - name: Ask the questions
+        if: env.DECISION == 'clarify'
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/factory/decision.json"
+          {
+            echo "<!-- factory-questions -->"
+            echo "**The factory has questions** (round ${ROUND} of ${MAX_ROUNDS})"
+            echo
+            jq -r '.summary' "$d"
+            echo
+            echo "Before it changes the memento, the factory needs these answers:"
+            echo
+            jq -r '.questions | to_entries[] | "\(.key + 1). \(.value)"' "$d"
+            echo
+            echo "Answer in a comment on this issue (for example \`1a, 2b\`, or in your own words). The issue author or a maintainer can answer; the answer starts the next round."
+          } > "$RUNNER_TEMP/factory/comment.md"
+          gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/factory/comment.md"
+          gh issue edit "$ISSUE" --add-label "factory:needs-info"
+          node .github/factory/status.mjs "$ISSUE" 1 waiting "waiting for answers to $(jq '.questions | length' "$d") questions"
+
+      - name: Hand the issue to a developer
+        if: env.DECISION == 'escalate'
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/factory/decision.json"
+          {
+            echo "**The factory hands this issue to a developer**"
+            echo
+            jq -r '.summary' "$d"
+            echo
+            jq -r '.explanation' "$d"
+          } > "$RUNNER_TEMP/factory/comment.md"
+          gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/factory/comment.md"
+          gh issue edit "$ISSUE" --remove-label "factory" --remove-label "factory:needs-info" --add-label "factory:needs-developer"
+          node .github/factory/status.mjs "$ISSUE" 1 escalated "needs a developer"
+
+  failed:
+    needs: [gate, triage, report]
+    if: failure() && needs.gate.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/factory
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: node .github/factory/status.mjs "${{ github.event.issue.number }}" 1 failure "see the run"
