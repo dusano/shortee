@@ -1,0 +1,47 @@
+# Step ① of the factory, first test version: only checks who started the run.
+#
+# When the label `factory` is added to an issue, the job checks that the user who added it can write to the
+# repository, and comments the result on the issue. Nothing else happens yet.
+#
+# The full version (spec change, pull request, regeneration) is in .github/factory/factory-issue.full.yml,
+# outside .github/workflows so that GitHub does not run it.
+name: factory-issue
+run-name: "factory: issue #${{ github.event.issue.number }}"
+
+on:
+  issues:
+    types: [labeled]
+
+permissions:
+  contents: read
+
+jobs:
+  authorize:
+    if: github.event.label.name == 'factory'
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SENDER: ${{ github.event.sender.login }}
+      ISSUE: ${{ github.event.issue.number }}
+    steps:
+      - name: Check the permission of the user who added the label
+        id: permission
+        run: |
+          set -euo pipefail
+          permission="$(gh api "repos/${GITHUB_REPOSITORY}/collaborators/${SENDER}/permission" --jq .permission)"
+          echo "${SENDER}: ${permission}"
+          echo "permission=${permission}" >> "$GITHUB_OUTPUT"
+          case "${permission}" in
+            admin|maintain|write) ;;
+            *) echo "::error::${SENDER} cannot write to the repository, so the label does not start the factory."; exit 1 ;;
+          esac
+
+      - name: Comment on the issue
+        env:
+          PERMISSION: ${{ steps.permission.outputs.permission }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh issue comment "$ISSUE" --repo "$GITHUB_REPOSITORY" \
+            --body "🏭 The factory would start here: @${SENDER} (${PERMISSION}) added the label \`factory\`. ([run](${RUN}))"
