@@ -1,12 +1,12 @@
 # shortee
 
-Shortee is a URL shortener demo app. This repository has its memento: the `***plain` specs in the folder [`plain`](plain).
+Shortee is a URL shortener demo app. This repository has its memento: the `***plain` specs in the folder [`memento`](memento).
 
-- [`plain/shortee.plain`](plain/shortee.plain): the top module, with the functions of the app.
-- [`plain/app-shell.plain`](plain/app-shell.plain): the page layout.
-- [`plain/template/shortee-stack.plain`](plain/template/shortee-stack.plain): the tech stack (Express 5, TypeScript, Node.js 22, pnpm, Tailwind CSS, Vitest).
-- [`plain/tests`](plain/tests): the test scenarios.
-- [`plain/test_scripts`](plain/test_scripts): the scripts that run the tests.
+- [`memento/shortee.plain`](memento/shortee.plain): the top module, with the functions of the app.
+- [`memento/app-shell.plain`](memento/app-shell.plain): the page layout.
+- [`memento/template/shortee-stack.plain`](memento/template/shortee-stack.plain): the tech stack (Express 5, TypeScript, Node.js 22, pnpm, Tailwind CSS, Vitest).
+- [`memento/tests`](memento/tests): the test scenarios.
+- [`memento/test_scripts`](memento/test_scripts): the scripts that run the tests.
 
 ## Regeneration
 
