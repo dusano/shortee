@@ -1,30 +1,26 @@
-# Sets up the tools of a factory job: Node.js and pnpm in the versions of regenerate.yaml, rs-toolkit (its
-# skills for Claude Code, and plain-parser) and Claude Code itself.
+# Sets up the tools of a factory job in the versions of factory.yaml: Node.js, pnpm and rs-toolkit (its skills
+# for Claude Code, and plain-parser).
 name: factory-setup
 description: Node.js, pnpm, rs-toolkit and plain-parser for a factory job
 
-inputs:
-  rs-toolkit-version:
-    description: Version of @plainlang/rs-toolkit
-    default: "1.3.1"
-
 outputs:
   spec:
-    description: The top module to regenerate (key `spec` of regenerate.yaml)
+    description: The top module to regenerate (key `spec` of factory.yaml)
     value: ${{ steps.config.outputs.spec }}
 
 runs:
   using: composite
   steps:
-    - name: Read regenerate.yaml
+    - name: Read factory.yaml
       id: config
       shell: bash
       run: |
         set -euo pipefail
         {
-          echo "spec=$(yq -r '.spec' regenerate.yaml)"
-          echo "node=$(yq -r '.tools.node' regenerate.yaml)"
-          echo "pnpm=$(yq -r '.tools.pnpm' regenerate.yaml)"
+          echo "spec=$(yq -r '.spec' factory.yaml)"
+          echo "node=$(yq -r '.tools.node' factory.yaml)"
+          echo "pnpm=$(yq -r '.tools.pnpm' factory.yaml)"
+          echo "rs-toolkit=$(yq -r '.tools["rs-toolkit"]' factory.yaml)"
         } >> "$GITHUB_OUTPUT"
 
     - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
@@ -39,7 +35,7 @@ runs:
     - name: Install rs-toolkit
       shell: bash
       env:
-        VERSION: ${{ inputs.rs-toolkit-version }}
+        VERSION: ${{ steps.config.outputs.rs-toolkit }}
       run: |
         set -euo pipefail
         npx --yes "@plainlang/rs-toolkit@${VERSION}" install --scope project --agent claude

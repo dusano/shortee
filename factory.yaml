@@ -1,0 +1,9 @@
+# The config file of the factory (the workflows factory-*.yml in .github/workflows).
+# spec: the top module that the factory works on; its config.yaml names the build-dest (src/).
+# tools: the versions of the tools that the factory runs with: Node.js and pnpm (to regenerate, test and
+# build the code) and rs-toolkit (the skills of Claude Code, and plain-parser).
+spec: memento/shortee.plain
+tools:
+  node: "22.24.0"
+  pnpm: "10.34.10"
+  rs-toolkit: "1.3.1"
