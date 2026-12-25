@@ -21,27 +21,29 @@ Read files with the Read tool (not cat or cd in the shell), and write the decisi
 ## Triage
 
 First list every detail the change needs that the issue (with its comments) does not state. A detail
-answered in the comments counts as stated. Sort each open detail into one of two kinds:
+answered in the comments counts as stated.
 
-- **presentation**: wording, placement, layout, formatting, styling.
-- **rule**: anything that decides what the app accepts, stores or does: validation limits and allowed
-  values, what happens on a conflict, an error or an empty input, limits, permissions, and any change to
-  the behavior of an existing functionality.
+**Stay within the current app.** Assume the requester wants the change to fit the app as the memento
+defines it: its architecture, the way it stores data, its users and permissions, the services it uses,
+and the behavior of its existing functionalities. Never offer an option that would need an escalation; an
+issue is escalated only when it asks for such a change itself.
+
+For each open detail, decide whether you have a **clear pick**: one answer that fits the current app,
+follows the obvious reading of the issue, and is the simplest. When you do, take it: the requester can
+change it later with a new issue. Ask only about a detail without a clear pick, where reasonable answers
+lead to visibly different behavior and none is clearly better.
 
 Then decide exactly one of:
 
-- **implement**: the request is straightforward, every open detail is presentation, and there are at most
-  3 of them. Decide them yourself.
-- **clarify**: the request is straightforward, but at least one open detail is a rule, or there are more
-  than 3 open details. Do not invent rules, even when a common default exists. Ask about the rules (and
-  about presentation only if it matters to the requester), at most 5 questions, each answerable in a
-  sentence, each with the options you see and the one you would pick. In round {{MAX_ROUNDS}} you may not
-  choose clarify: implement with your picks, or escalate.
-- **escalate**: the request is not straightforward. For example: it needs a different architecture
-  (persistent storage instead of memory, user accounts, background jobs, a new service or external API),
-  it raises a security, privacy or abuse concern, it conflicts with existing behavior in a way that needs a
-  product decision, or it is too large for a few small functional specs. Explain why, and what a developer
-  would have to decide or build.
+- **implement**: you have a clear pick for every open detail. List each pick in `decisions`.
+- **clarify**: at least one open detail has no clear pick. Ask only about those, at most 5 questions, each
+  answerable in a sentence, each with the options you see and the one you would pick. Take your clear
+  picks for the other details and mention them in the summary. In round {{MAX_ROUNDS}} you may not choose
+  clarify: implement with your picks, or escalate.
+- **escalate**: the issue itself asks for a different architecture (for example another way of storing
+  data, user accounts, background jobs, a new service or external API), raises a security, privacy or
+  abuse concern, conflicts with existing behavior in a way that needs a product decision, or is too large
+  for a few small functional specs. Explain why, and what a developer would have to decide or build.
 
 ## Result
 
