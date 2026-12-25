@@ -10,8 +10,13 @@
 # Layer 2, a preview at an address of its own on a host that the fork chooses, is not here yet: the step ends with
 # "no preview host", and the image to run locally.
 #
-# The build runs `pnpm install` of the regenerated code, which Claude Code wrote, so it runs in a job with no
-# credentials: it saves the image as an artifact. Another job, which runs none of that code, pushes it.
+# The image is built for linux/amd64 and linux/arm64 (Apple Silicon), each natively on a runner of its own
+# (ubuntu-24.04-arm is free for public repositories). A private fork, which has no free arm64 runner, sets the repository
+# variable PREVIEW_PLATFORMS to `amd64`.
+#
+# The build runs `pnpm install` of the regenerated code, which Claude Code wrote, so it runs in jobs with no
+# credentials: each saves its image as an OCI archive artifact. Another job, which runs none of that code, pushes them
+# and joins them into one tag for both platforms.
 #
 # It runs only from the workflow factory-issue, after a successful regeneration.
 name: factory-preview
@@ -57,10 +62,26 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           ISSUE: ${{ inputs.issue }}
         run: node .github/factory/status.mjs "$ISSUE" 6 started "the image is being built"
+      - name: The platforms of the image
+        id: platforms
+        env:
+          PLATFORMS: ${{ vars.PREVIEW_PLATFORMS || 'amd64,arm64' }}
+        run: |
+          set -euo pipefail
+          json="$(tr ', ' '\n\n' <<<"$PLATFORMS" | { grep -xE 'amd64|arm64' || true; } | sort -u | jq -R . | jq -sc .)"
+          [ "$json" != "[]" ] || json='["amd64"]'
+          echo "Platforms: $json"
+          echo "json=$json" >> "$GITHUB_OUTPUT"
+    outputs:
+      platforms: ${{ steps.platforms.outputs.json }}
 
   # Runs the code's own install and build scripts: no credentials, and the image leaves the job as an artifact.
   build:
-    runs-on: ubuntu-latest
+    needs: start
+    strategy:
+      matrix:
+        arch: ${{ fromJSON(needs.start.outputs.platforms) }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -99,37 +120,42 @@ jobs:
           HASH: ${{ steps.hash.outputs.hash }}
           CODE: ${{ steps.hash.outputs.dir }}
           COMMIT: ${{ inputs.commit }}
+          ARCH: ${{ matrix.arch }}
         run: |
           set -euo pipefail
-          docker build --file deploy/Dockerfile --tag "preview:code-$HASH" \
+          # The builder of a container can export an OCI archive; the default builder cannot.
+          docker buildx create --use --name factory > /dev/null
+          docker buildx build --file deploy/Dockerfile --platform "linux/$ARCH" --provenance=false \
             --label "org.opencontainers.image.source=$SOURCE" \
             --label "org.opencontainers.image.revision=$COMMIT" \
             --label "org.opencontainers.image.description=The regenerated code of the memento at $COMMIT" \
+            --output "type=oci,dest=$RUNNER_TEMP/image.tar" \
             "$CODE"
-          docker save "preview:code-$HASH" | gzip > "$RUNNER_TEMP/image.tar.gz"
-          ls -lh "$RUNNER_TEMP/image.tar.gz"
+          ls -lh "$RUNNER_TEMP/image.tar"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: image-${{ steps.hash.outputs.hash }}
-          path: ${{ runner.temp }}/image.tar.gz
+          name: image-${{ steps.hash.outputs.hash }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/image.tar
           retention-days: 1
           compression-level: 0
           if-no-files-found: error
     outputs:
       hash: ${{ steps.hash.outputs.hash }}
 
-  # Loads the built image and pushes it: it runs none of the code.
+  # Pushes the image of each platform and joins them into one tag: it runs none of the code. A new package of the
+  # GitHub Container Registry can refuse the first push for a moment (it is linked to the repository as it is created),
+  # so each push is tried again.
   push:
-    needs: build
+    needs: [start, build]
     runs-on: ubuntu-latest
     permissions:
       packages: write
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: image-${{ needs.build.outputs.hash }}
-          path: ${{ runner.temp }}
+          pattern: image-${{ needs.build.outputs.hash }}-*
+          path: ${{ runner.temp }}/images
 
       - name: Push the image
         id: push
@@ -137,18 +163,32 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HASH: ${{ needs.build.outputs.hash }}
           PR: ${{ inputs.pr }}
+          PLATFORMS: ${{ needs.start.outputs.platforms }}
         run: |
           set -euo pipefail
           image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          gunzip -c "$RUNNER_TEMP/image.tar.gz" | docker load
+          retry() {
+            for attempt in 1 2 3; do
+              "$@" && return 0
+              echo "Attempt $attempt failed; trying again in 15 s."
+              sleep 15
+            done
+            return 1
+          }
           echo "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
-          for tag in "code-$HASH" "pr-$PR"; do
-            docker tag "preview:code-$HASH" "$image:$tag"
-            docker push --quiet "$image:$tag"
+          echo "$GH_TOKEN" | skopeo login ghcr.io --username "$GITHUB_ACTOR" --password-stdin
+          sources=()
+          for arch in $(jq -r '.[]' <<<"$PLATFORMS"); do
+            archive="$RUNNER_TEMP/images/image-$HASH-$arch/image.tar"
+            retry skopeo copy --quiet "oci-archive:$archive" "docker://$image:code-$HASH-$arch"
+            sources+=("$image:code-$HASH-$arch")
           done
-          digest="$(docker inspect --format '{{index .RepoDigests 0}}' "$image:code-$HASH" | cut -d@ -f2)"
+          retry docker buildx imagetools create --tag "$image:code-$HASH" --tag "$image:pr-$PR" "${sources[@]}"
+          digest="sha256:$(docker buildx imagetools inspect --raw "$image:code-$HASH" | sha256sum | cut -d' ' -f1)"
+          docker buildx imagetools inspect "$image:code-$HASH" | grep -E 'Platform:' || true
+          skopeo logout ghcr.io || true
           docker logout ghcr.io
-          echo "Pushed $image:code-$HASH and $image:pr-$PR ($digest)"
+          echo "Pushed $image:code-$HASH and $image:pr-$PR ($digest) for $(jq -r 'join(", ")' <<<"$PLATFORMS")"
           {
             echo "image=$image"
             echo "digest=$digest"
@@ -176,12 +216,15 @@ jobs:
           HASH: ${{ needs.build.outputs.hash }}
           IMAGE: ${{ needs.push.outputs.image }}
           DIGEST: ${{ needs.push.outputs.digest }}
-          RESULT: ${{ needs.push.result }}
+          BUILD: ${{ needs.build.result }}
+          PUSH: ${{ needs.push.result }}
+          PLATFORMS: ${{ needs.start.outputs.platforms }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -uo pipefail
-          if [ "$RESULT" = success ]; then
+          if [ "$PUSH" = success ]; then
             ref="$IMAGE:code-$HASH"
+            platforms="$(jq -r 'map("linux/" + .) | join(" and ")' <<<"$PLATFORMS")"
             {
               echo "> ⚫ **No preview host is set up**, so there is no address to try it at. The image of the code is ready: run it locally with Docker, then open http://localhost:8080."
               echo
@@ -189,13 +232,14 @@ jobs:
               echo "docker run --rm -p 8080:8080 -e PORT=8080 -e APP_BASE_URL=http://localhost:8080 $ref"
               echo '```'
               echo
-              echo "<sub>Image \`$ref\` (\`${DIGEST:0:19}…\`), built from the memento at \`${COMMIT:0:7}\`. The tag \`pr-$PR\` follows the latest code of this pull request.</sub>"
+              echo "<sub>Image \`$ref\` (\`${DIGEST:0:19}…\`) for $platforms, built from the memento at \`${COMMIT:0:7}\`. The tag \`pr-$PR\` follows the latest code of this pull request.</sub>"
             } | node .github/factory/pr-section.mjs "$PR" preview Preview
             # The last step of a run until a preview host is set up: its comment tells the issue that the run is done.
             node .github/factory/status.mjs --final "$ISSUE" 6 skipped \
               "no preview host; image \`$ref\` to run locally; pull request #$PR is ready for review"
           else
-            echo "> ❌ **The image could not be built.** See [the run]($RUN_URL)." \
+            if [ "$BUILD" != success ]; then what="built"; else what="pushed to the GitHub Container Registry"; fi
+            echo "> ❌ **The image could not be $what.** See [the run]($RUN_URL)." \
               | node .github/factory/pr-section.mjs "$PR" preview Preview
-            node .github/factory/status.mjs "$ISSUE" 6 failure "the image could not be built; see the run"
+            node .github/factory/status.mjs "$ISSUE" 6 failure "the image could not be $what; see the run"
           fi
