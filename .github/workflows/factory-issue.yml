@@ -1,19 +1,22 @@
-# Step ① of the factory: the triage of an issue.
+# Steps ① and ② of the factory: the triage of an issue, and the memento change.
 #
 # A run starts when the label `factory` is added to an issue, or when the issue author or a maintainer
 # comments on an issue that waits for answers (label `factory:needs-info`). Claude Code reads the issue and its
 # comments, and the memento, and decides (the prompt is .github/factory/triage-prompt.md):
 #
-# - implement: the request is clear. The factory comments what it would implement and the details it would
-#   decide. (The memento change, step ②, is not part of the factory yet.)
+# - implement: the request is clear. Claude Code changes the memento with the rs-toolkit skills (step ②, the
+#   prompt is .github/factory/memento-prompt.md), and the factory opens a pull request on the branch
+#   `factory/issue-<number>`. When Claude Code cannot make the change without a developer, the factory hands
+#   the issue to one, as for escalate.
 # - clarify: the factory comments its questions on the issue and adds the label `factory:needs-info`. The next
 #   answer starts the next round. There are at most 3 rounds; in the last one the factory must decide.
 # - escalate: the request is not straightforward (architecture, security, size). The factory comments why
 #   and what a developer has to decide, and replaces the label `factory` with `factory:needs-developer`.
 #
-# Only a user who can write to the repository can add the label. The job that runs Claude Code can only read
-# the repository and changes nothing: the text of an issue comes from its author. A separate job checks the
-# decision and writes it to the issue.
+# Only a user who can write to the repository can add the label. The jobs that run Claude Code can only read
+# the repository: the text of an issue comes from its author. Separate jobs check what Claude Code wrote (a
+# valid decision; a change only under memento/ that plain-parser accepts) and write it to the issue and the
+# repository.
 name: factory-issue
 run-name: "factory: issue #${{ github.event.issue.number }}"
 
@@ -202,27 +205,13 @@ jobs:
           gh label create "factory:needs-info" --color FBCA04 --description "The factory waits for answers to its questions." 2>/dev/null || true
           gh label create "factory:needs-developer" --color D93F0B --description "The factory handed the issue to a developer." 2>/dev/null || true
 
-      - name: Report the implement decision
+      - name: Go on with the memento change
         if: env.DECISION == 'implement'
         run: |
           set -euo pipefail
-          d="$RUNNER_TEMP/factory/decision.json"
-          {
-            echo "**The factory would implement this issue**"
-            echo
-            jq -r '.summary' "$d"
-            if [ "$(jq '.decisions | length' "$d")" -gt 0 ]; then
-              echo
-              echo "Details the issue does not state, which the factory would decide:"
-              echo
-              jq -r '.decisions[] | "- \(.)"' "$d"
-            fi
-            echo
-            echo "The memento change (step ②) is not part of the factory yet."
-          } > "$RUNNER_TEMP/factory/comment.md"
-          gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/factory/comment.md"
           gh issue edit "$ISSUE" --remove-label "factory:needs-info" 2>/dev/null || true
-          node .github/factory/status.mjs "$ISSUE" 1 success "implement"
+          node .github/factory/status.mjs "$ISSUE" 1 success "implement: $(jq -r '.summary' "$RUNNER_TEMP/factory/decision.json")"
+          node .github/factory/status.mjs "$ISSUE" 2 started "Claude Code changes the memento"
 
       - name: Ask the questions
         if: env.DECISION == 'clarify'
@@ -268,8 +257,200 @@ jobs:
           gh issue edit "$ISSUE" --remove-label "factory" --remove-label "factory:needs-info" --add-label "factory:needs-developer"
           node .github/factory/status.mjs "$ISSUE" 1 escalated "needs a developer"
 
+  memento:
+    needs: [triage, report]
+    if: needs.triage.outputs.decision == 'implement'
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    concurrency:
+      group: factory-issue-${{ github.event.issue.number }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+    env:
+      ISSUE: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: setup
+        uses: ./.github/actions/factory-setup
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: triage
+          path: ${{ runner.temp }}/factory
+
+      - name: Write the prompt
+        env:
+          SPEC: ${{ steps.setup.outputs.spec }}
+        run: |
+          set -euo pipefail
+          python3 - "$RUNNER_TEMP/factory" <<'EOF'
+          import os, sys
+          out = sys.argv[1]
+          text = open('.github/factory/memento-prompt.md').read()
+          for key, value in {
+              'ISSUE_FILE': f'{out}/issue.md', 'DECISION_FILE': f'{out}/decision.json',
+              'ISSUE': os.environ['ISSUE'], 'SPEC': os.environ['SPEC'], 'OUT_DIR': out,
+          }.items():
+              text = text.replace('{{' + key + '}}', value)
+          open(f'{out}/prompt.md', 'w').write(text)
+          EOF
+
+      # Claude Code changes files in the checkout, which has no credentials; the job below checks and pushes.
+      - name: Run Claude Code
+        id: claude
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          prompt: Read the file ${{ runner.temp }}/factory/prompt.md and follow its instructions.
+          claude_args: >-
+            --model ${{ vars.FACTORY_MODEL || 'claude-opus-5-6' }}
+            --max-turns 200
+            --add-dir ${{ runner.temp }}/factory
+            --allowedTools "Read,Write,Edit,Glob,Grep,Skill,TodoWrite,Bash(plain-parser:*),Bash(ls:*),Bash(find:*),Bash(grep:*),Bash(git diff:*),Bash(git status:*)"
+
+      - name: Show the error of Claude Code
+        if: failure() && steps.claude.outcome == 'failure'
+        env:
+          OUTPUT: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          jq -r '.[] | select(.type == "result") | "result: \(.result // "(none)")"' "$OUTPUT" || true
+
+      - name: Check the change
+        id: result
+        env:
+          SPEC: ${{ steps.setup.outputs.spec }}
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/factory"
+          m="$out/memento.json"
+          [ -f "$m" ] || { echo "::error::Claude Code wrote no memento.json."; exit 1; }
+          jq . "$m"
+          status="$(jq -r '.status' "$m")"
+          case "$status" in
+            done)
+              git add -A
+              git diff --cached --name-only > "$out/changed.txt"
+              cat "$out/changed.txt"
+              [ -s "$out/changed.txt" ] || { echo "::error::Claude Code changed no file."; exit 1; }
+              if grep -v '^memento/' "$out/changed.txt"; then echo "::error::Files outside memento/ changed (above)."; exit 1; fi
+              plain-parser check "$SPEC"
+              [ -n "$(jq -r '.title' "$m")" ] || { echo "::error::A done change needs a title."; exit 1; }
+              git diff --cached --binary > "$out/memento.patch"
+              ;;
+            escalate)
+              [ -n "$(jq -r '.explanation' "$m")" ] || { echo "::error::An escalate result needs an explanation."; exit 1; }
+              : > "$out/memento.patch"
+              ;;
+            *) echo "::error::Unknown status: $status"; exit 1 ;;
+          esac
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: memento
+          path: |
+            ${{ runner.temp }}/factory/memento.json
+            ${{ runner.temp }}/factory/memento.patch
+          if-no-files-found: error
+    outputs:
+      status: ${{ steps.result.outputs.status }}
+
+  pull-request:
+    needs: memento
+    runs-on: ubuntu-latest
+    concurrency:
+      group: factory-pull-request-${{ github.event.issue.number }}
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE: ${{ github.event.issue.number }}
+      STATUS: ${{ needs.memento.outputs.status }}
+      BRANCH: factory/issue-${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: triage
+          path: ${{ runner.temp }}/factory
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: memento
+          path: ${{ runner.temp }}/factory
+
+      - name: Hand the issue to a developer
+        if: env.STATUS == 'escalate'
+        run: |
+          set -euo pipefail
+          m="$RUNNER_TEMP/factory/memento.json"
+          {
+            echo "**The factory hands this issue to a developer**"
+            echo
+            echo "The triage decided to implement it, but the memento change needs a decision:"
+            echo
+            jq -r '.explanation' "$m"
+          } > "$RUNNER_TEMP/factory/comment.md"
+          gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/factory/comment.md"
+          gh issue edit "$ISSUE" --remove-label "factory" --add-label "factory:needs-developer"
+          node .github/factory/status.mjs "$ISSUE" 2 escalated "needs a developer"
+
+      # The patch was written by an agent from the text of an issue: apply it only when every file is under memento/.
+      - name: Push the branch
+        if: env.STATUS == 'done'
+        run: |
+          set -euo pipefail
+          patch="$RUNNER_TEMP/factory/memento.patch"
+          git apply --numstat -z "$patch" | tr '\0' '\n' | awk -F'\t' 'NF >= 3 {print $3} NF < 3 && NF > 0 {print $1}' > "$RUNNER_TEMP/factory/files.txt"
+          cat "$RUNNER_TEMP/factory/files.txt"
+          if grep -v '^memento/' "$RUNNER_TEMP/factory/files.txt"; then echo "::error::The patch changes files outside memento/ (above)."; exit 1; fi
+          git switch -c "$BRANCH"
+          git apply --index "$patch"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "$(jq -r '.title' "$RUNNER_TEMP/factory/memento.json")" -m "Memento change for #${ISSUE}, written by the factory."
+          git push --force origin "$BRANCH"
+
+      - name: Open the pull request
+        if: env.STATUS == 'done'
+        run: |
+          set -euo pipefail
+          d="$RUNNER_TEMP/factory/decision.json"
+          m="$RUNNER_TEMP/factory/memento.json"
+          {
+            jq -r '.description' "$m"
+            if [ "$(jq '.decisions | length' "$d")" -gt 0 ]; then
+              echo
+              echo "### Details the issue does not state, decided by the factory"
+              echo
+              jq -r '.decisions[] | "- \(.)"' "$d"
+            fi
+            echo
+            echo "Closes #${ISSUE}"
+            echo
+            echo "<!-- factory-issue: ${ISSUE} -->"
+          } > "$RUNNER_TEMP/factory/pr.md"
+          title="$(jq -r '.title' "$m")"
+          pr="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')"
+          if [ -n "$pr" ]; then
+            gh pr edit "$pr" --title "$title" --body-file "$RUNNER_TEMP/factory/pr.md"
+          else
+            gh pr create --head "$BRANCH" --base "${{ github.event.repository.default_branch }}" --title "$title" --body-file "$RUNNER_TEMP/factory/pr.md"
+            pr="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')"
+          fi
+          gh issue comment "$ISSUE" --body "**The factory changed the memento:** #${pr}"
+          node .github/factory/status.mjs "$ISSUE" 2 success "pull request #${pr}"
+
   failed:
-    needs: [gate, triage, report]
+    needs: [gate, triage, report, memento, pull-request]
     if: failure() && needs.gate.result == 'success'
     runs-on: ubuntu-latest
     permissions:
@@ -278,6 +459,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/factory
+      # After an implement decision, the memento change (step ②) failed; before it, the triage (step ①).
       - env:
           GH_TOKEN: ${{ github.token }}
-        run: node .github/factory/status.mjs "${{ github.event.issue.number }}" 1 failure "see the run"
+          STEP: ${{ needs.triage.outputs.decision == 'implement' && '2' || '1' }}
+        run: node .github/factory/status.mjs "${{ github.event.issue.number }}" "$STEP" failure "see the run"
