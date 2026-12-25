@@ -211,7 +211,7 @@ jobs:
           set -euo pipefail
           gh issue edit "$ISSUE" --remove-label "factory:needs-info" 2>/dev/null || true
           node .github/factory/status.mjs "$ISSUE" 1 success "implement: $(jq -r '.summary' "$RUNNER_TEMP/factory/decision.json")"
-          node .github/factory/status.mjs "$ISSUE" 2 started "Claude Code changes the memento"
+          node .github/factory/status.mjs "$ISSUE" 2 started "the memento is being updated"
 
       - name: Ask the questions
         if: env.DECISION == 'clarify'

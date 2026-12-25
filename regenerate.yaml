@@ -1,7 +1,0 @@
-# The config file of the regeneration job. The regeneration service reads it at the commit to regenerate.
-# There is no key `output`: the regenerated code is not pushed to this repository.
-spec: memento/shortee.plain
-template: memento/template
-tools:
-  node: "22.24.0"
-  pnpm: "10.34.10"
