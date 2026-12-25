@@ -75,22 +75,6 @@ jobs:
       - name: Status
         run: node .github/factory/status.mjs "$ISSUE" 1 started "Claude Code reads the issue and decides"
 
-  # A new status comment is created with the context of the issue, for the notification email. This job, next to the
-  # triage, turns it into the list of steps. (The email may show either version.)
-  status:
-    needs: gate
-    runs-on: ubuntu-latest
-    permissions:
-      issues: write
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: .github/factory
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          ISSUE: ${{ github.event.issue.number }}
-        run: node .github/factory/status.mjs --list "$ISSUE"
-
   triage:
     needs: gate
     runs-on: ubuntu-latest
