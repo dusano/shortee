@@ -4,7 +4,7 @@
 // (① triage, ② memento change, ③ memento check, ④ memento review, ⑤ regeneration, ⑥ preview, ⑦ production).
 // Each call edits that comment, which notifies nobody. A new comment, which notifies everyone who follows the
 // issue, is posted only when the run ends: when a step fails, or with --final, which the step that ends a
-// successful run passes. (Questions and hand-overs to a developer are comments of their own.)
+// successful run passes (with success, or skipped when the step has nothing to do, like a preview without a host). (Questions and hand-overs to a developer are comments of their own.)
 //
 // Both comments also serve as the notification email, for a developer who knows the repository but not this issue.
 // GitHub writes the email from the comment as it is a moment after it was created, so each comment is complete when
@@ -125,7 +125,7 @@ try {
   }
 
   // The run ends: one comment, so that whoever follows the issue hears of it once.
-  if (state === 'failure' || (final && state === 'success')) {
+  if (state === 'failure' || (final && (state === 'success' || state === 'skipped'))) {
     await api(`/issues/${number}/comments`, { method: 'POST', body: JSON.stringify({ body: endEmail(item, steps) }) });
   }
   console.log(`#${number}: ${MARKS[step - 1]} ${STEPS[step - 1]} ${state}${note ? ` (${note})` : ''}`);
