@@ -234,11 +234,16 @@ jobs:
           RESULT: ${{ needs.regenerate.result }}
           STATUS: ${{ needs.resolve.outputs.status }}
           SHA: ${{ needs.regenerate.outputs.commit }}
+          PR: ${{ needs.resolve.outputs.pr }}
           UNIT: ${{ needs.regenerate.outputs.unit }}
           CONFORMANCE: ${{ needs.regenerate.outputs.conformance }}
         run: |
           case "$RESULT" in
-            success) node .github/factory/status.mjs "$STATUS" 5 success "code of ${SHA:0:7}: ${UNIT:-?} unit tests and ${CONFORMANCE:-?} conformance tests pass" ;;
+            success)
+              note="code of ${SHA:0:7}: ${UNIT:-?} unit tests and ${CONFORMANCE:-?} conformance tests pass"
+              [ -z "$PR" ] || note="${note}; pull request #${PR} is ready for review"
+              # The last step of a run until the preview is built: its comment tells the issue that the run is done.
+              node .github/factory/status.mjs --final "$STATUS" 5 success "$note" ;;
             cancelled) node .github/factory/status.mjs "$STATUS" 5 skipped "cancelled by a newer run" ;;
             *) node .github/factory/status.mjs "$STATUS" 5 failure "see the run" ;;
           esac
