@@ -1,0 +1,18 @@
+---
+module: shortee
+func_id: short-url-count
+---
+
+***conformance tests***
+
+# count-on-home-page
+`GET /` shows the text `Short URLs created: <n>`, where `<n>` is digits only.
+
+# count-after-submission
+Submitting :ShortenForm: with URL `https://example.com/counted` shows `Short URLs created: <n>`, where `<n>` is 1 more than on `GET /` just before.
+- `GET /` right after shows the same `<n>`.
+
+# count-only-on-home-page
+`GET /no/such/page` returns a page without the text `Short URLs created:`.
+
+***acceptance tests***
