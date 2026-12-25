@@ -1,4 +1,5 @@
-# Steps ①, ② and ③ of the factory: the triage of an issue, the memento change and the memento check.
+# Steps ① to ④ of the factory: the triage of an issue, the memento change, the memento check and the memento
+# review.
 #
 # A run starts when the label `factory` is added to an issue, or when the issue author or a maintainer
 # comments on an issue that waits for answers (label `factory:needs-info`). Claude Code reads the issue and its
@@ -7,9 +8,11 @@
 # - implement: the request is clear. Claude Code changes the memento with the rs-toolkit skills (step ②, the
 #   prompt is .github/factory/memento-prompt.md). The factory checks the change with
 #   .github/factory/memento-check.mjs (step ③): only the definitions, the functional specs, the tests and their
-#   resources may change. Then it opens a pull request on the branch `factory/issue-<number>`. When Claude Code
-#   cannot make the change without a developer, or the change fails the check, the factory hands the issue to
-#   a developer, as for escalate.
+#   resources may change. Then another Claude Code session reviews the change (step ④, the prompt is
+#   .github/factory/review-prompt.md): is it dangerous, unwanted or stupid? When it approves, the factory opens a
+#   pull request on the branch `factory/issue-<number>`. When Claude Code cannot make the change without a
+#   developer, the change fails the check, or the review escalates it, the factory hands the issue to a
+#   developer, as for escalate.
 # - clarify: the factory comments its questions on the issue and adds the label `factory:needs-info`. The next
 #   answer starts the next round. There are at most 3 rounds; in the last one the factory must decide.
 # - escalate: the request is not straightforward (architecture, security, size). The factory comments why
@@ -418,6 +421,12 @@ jobs:
           fi
           echo "result=$result" >> "$GITHUB_OUTPUT"
 
+      - name: Status
+        if: steps.check.outputs.result == 'pass'
+        run: |
+          summary="$(jq -r '.functionalities | "\(.new | length) new, \(.changed | length) changed, \(.deleted | length) deleted functionalities"' "$RUNNER_TEMP/factory/check.json")"
+          node "$RUNNER_TEMP/tools/status.mjs" "$ISSUE" 3 success "$summary"
+
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: memento-check
@@ -428,12 +437,113 @@ jobs:
     outputs:
       result: ${{ steps.check.outputs.result }}
 
-  # Claude Code stopped (status escalate), or its change failed the memento check: a developer has to decide.
+  memento-review:
+    needs: memento-check
+    if: needs.memento-check.outputs.result == 'pass'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE: ${{ github.event.issue.number }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - id: setup
+        uses: ./.github/actions/factory-setup
+
+      # The tools and the prompt come from the clean checkout, before the change is applied.
+      - name: Keep the tools of the factory
+        run: |
+          mkdir -p "$RUNNER_TEMP/tools"
+          cp .github/factory/status.mjs .github/factory/review-prompt.md "$RUNNER_TEMP/tools/"
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: triage
+          path: ${{ runner.temp }}/factory
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: memento
+          path: ${{ runner.temp }}/factory
+
+      - name: Apply the change and write the prompt
+        env:
+          SPEC: ${{ steps.setup.outputs.spec }}
+        run: |
+          set -euo pipefail
+          node "$RUNNER_TEMP/tools/status.mjs" "$ISSUE" 4 started "the memento change is being reviewed"
+          git apply "$RUNNER_TEMP/factory/memento.patch"
+          python3 - "$RUNNER_TEMP/factory" <<'EOF'
+          import os, sys
+          out = sys.argv[1]
+          text = open(os.path.join(os.environ['RUNNER_TEMP'], 'tools', 'review-prompt.md')).read()
+          for key, value in {
+              'ISSUE_FILE': f'{out}/issue.md', 'DECISION_FILE': f'{out}/decision.json',
+              'PATCH_FILE': f'{out}/memento.patch', 'ISSUE': os.environ['ISSUE'], 'SPEC': os.environ['SPEC'],
+              'OUT_DIR': out,
+          }.items():
+              text = text.replace('{{' + key + '}}', value)
+          open(f'{out}/prompt.md', 'w').write(text)
+          EOF
+
+      # A separate session, which did not write the change, reviews it; it writes only review.json.
+      - name: Run Claude Code
+        id: claude
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          prompt: Read the file ${{ runner.temp }}/factory/prompt.md and follow its instructions.
+          claude_args: >-
+            --model ${{ vars.FACTORY_MODEL || 'claude-opus-5-6' }}
+            --max-turns 80
+            --add-dir ${{ runner.temp }}/factory
+            --allowedTools "Read,Write,Glob,Grep,Skill,Bash(plain-parser:*),Bash(ls:*),Bash(find:*),Bash(grep:*),Bash(git diff:*),Bash(git status:*)"
+
+      - name: Show the error of Claude Code
+        if: failure() && steps.claude.outcome == 'failure'
+        env:
+          OUTPUT: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          jq -r '.[] | select(.type == "result") | "result: \(.result // "(none)")"' "$OUTPUT" || true
+
+      - name: Check the review
+        id: review
+        run: |
+          set -euo pipefail
+          r="$RUNNER_TEMP/factory/review.json"
+          [ -f "$r" ] || { echo "::error::Claude Code wrote no review.json."; exit 1; }
+          jq . "$r"
+          verdict="$(jq -r '.verdict' "$r")"
+          case "$verdict" in
+            approve) ;;
+            escalate) [ "$(jq '.problems | length' "$r")" -gt 0 ] || { echo "::error::An escalate verdict needs problems."; exit 1; } ;;
+            *) echo "::error::Unknown verdict: $verdict"; exit 1 ;;
+          esac
+          echo "verdict=$verdict" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: memento-review
+          path: ${{ runner.temp }}/factory/review.json
+          if-no-files-found: error
+    outputs:
+      verdict: ${{ steps.review.outputs.verdict }}
+
+  # Claude Code stopped (status escalate), its change failed the memento check, or the memento review escalated it:
+  # a developer has to decide.
   hand-over:
-    needs: [memento, memento-check]
+    needs: [memento, memento-check, memento-review]
     if: >-
       always() && needs.memento.result == 'success' &&
-      (needs.memento.outputs.status == 'escalate' || needs.memento-check.outputs.result == 'fail')
+      (needs.memento.outputs.status == 'escalate' || needs.memento-check.outputs.result == 'fail' ||
+       needs.memento-review.outputs.verdict == 'escalate')
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -441,6 +551,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       ISSUE: ${{ github.event.issue.number }}
       STATUS: ${{ needs.memento.outputs.status }}
+      CHECK: ${{ needs.memento-check.outputs.result }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -452,9 +563,15 @@ jobs:
           path: ${{ runner.temp }}/factory
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: env.STATUS == 'done'
+        if: env.CHECK == 'fail'
         with:
           name: memento-check
+          path: ${{ runner.temp }}/factory
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.CHECK == 'pass'
+        with:
+          name: memento-review
           path: ${{ runner.temp }}/factory
 
       - name: Hand the issue to a developer
@@ -468,25 +585,39 @@ jobs:
               echo "The triage decided to implement it, but the memento change needs a decision:"
               echo
               jq -r '.explanation' "$f/memento.json"
-            else
+            elif [ "$CHECK" = fail ]; then
               echo "The memento change of the factory changes more than the definitions, the functional specs and the tests:"
               echo
               echo '```'
               cat "$f/check.txt"
               echo '```'
+            else
+              echo "The review of the memento change found problems:"
+              echo
+              jq -r '.problems[] | "- \(.)"' "$f/review.json"
+              if [ "$(jq '.notes | length' "$f/review.json")" -gt 0 ]; then
+                echo
+                echo "Notes:"
+                echo
+                jq -r '.notes[] | "- \(.)"' "$f/review.json"
+              fi
+              echo
+              echo "The change is in the artifact \`memento\` of [the run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
             fi
           } > "$f/comment.md"
           gh issue comment "$ISSUE" --body-file "$f/comment.md"
           gh issue edit "$ISSUE" --remove-label "factory" --add-label "factory:needs-developer"
           if [ "$STATUS" = escalate ]; then
             node .github/factory/status.mjs "$ISSUE" 2 escalated "needs a developer"
-          else
+          elif [ "$CHECK" = fail ]; then
             node .github/factory/status.mjs "$ISSUE" 3 escalated "the change touches more than definitions, functional specs and tests"
+          else
+            node .github/factory/status.mjs "$ISSUE" 4 escalated "$(jq '.problems | length' "$f/review.json") problem(s) found"
           fi
 
   pull-request:
-    needs: [memento, memento-check]
-    if: needs.memento-check.outputs.result == 'pass'
+    needs: [memento, memento-check, memento-review]
+    if: needs.memento-review.outputs.verdict == 'approve'
     runs-on: ubuntu-latest
     concurrency:
       group: factory-pull-request-${{ github.event.issue.number }}
@@ -516,7 +647,12 @@ jobs:
           name: memento-check
           path: ${{ runner.temp }}/factory
 
-      # The job memento-check passed this patch.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: memento-review
+          path: ${{ runner.temp }}/factory
+
+      # The job memento-check passed this patch, and the job memento-review approved it.
       - name: Push the branch
         run: |
           set -euo pipefail
@@ -548,6 +684,15 @@ jobs:
             jq -r '.functionalities | "Functionalities: \(.new | length) new, \(.changed | length) changed, \(.deleted | length) deleted; tests changed for \(.tests | length)."' "$c"
             jq -r '.functionalities | (.new[] | "- new: `\(.)`"), (.changed[] | "- changed: `\(.)`"), (.deleted[] | "- deleted: `\(.)`"), (.tests[] | "- tests changed: `\(.)`")' "$c"
             jq -r '.resources[] | "- resource \(.kind): `\(.file)`"' "$c"
+            r="$RUNNER_TEMP/factory/review.json"
+            echo
+            echo "### Memento review"
+            echo
+            jq -r '.summary' "$r"
+            if [ "$(jq '.notes | length' "$r")" -gt 0 ]; then
+              echo
+              jq -r '.notes[] | "- \(.)"' "$r"
+            fi
             echo
             echo "Closes #${ISSUE}"
             echo
@@ -561,11 +706,11 @@ jobs:
             gh pr create --head "$BRANCH" --base "${{ github.event.repository.default_branch }}" --title "$title" --body-file "$RUNNER_TEMP/factory/pr.md"
             pr="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')"
           fi
-          summary="$(jq -r '.functionalities | "\(.new | length) new, \(.changed | length) changed, \(.deleted | length) deleted functionalities"' "$RUNNER_TEMP/factory/check.json")"
-          node .github/factory/status.mjs "$ISSUE" 3 success "${summary}; pull request #${pr}"
+          notes="$(jq '.notes | length' "$RUNNER_TEMP/factory/review.json")"
+          node .github/factory/status.mjs "$ISSUE" 4 success "approved with ${notes} note(s); pull request #${pr}"
 
   failed:
-    needs: [gate, triage, report, memento, memento-check, hand-over, pull-request]
+    needs: [gate, triage, report, memento, memento-check, memento-review, hand-over, pull-request]
     if: failure() && needs.gate.result == 'success'
     runs-on: ubuntu-latest
     permissions:
@@ -574,11 +719,12 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/factory
-      # The step that failed: the memento check (③) once it ran, the memento change (②) after an implement
-      # decision, the triage (①) before it.
+      # The step that failed: the memento review (④) once it ran, the memento check (③) once it ran, the memento
+      # change (②) after an implement decision, the triage (①) before it.
       - env:
           GH_TOKEN: ${{ github.token }}
           STEP: >-
-            ${{ (needs.memento-check.result == 'success' || needs.memento-check.result == 'failure') && '3' ||
+            ${{ (needs.memento-review.result == 'success' || needs.memento-review.result == 'failure') && '4' ||
+            (needs.memento-check.result == 'success' || needs.memento-check.result == 'failure') && '3' ||
             needs.triage.outputs.decision == 'implement' && '2' || '1' }}
         run: node .github/factory/status.mjs "${{ github.event.issue.number }}" "$STEP" failure "see the run"
