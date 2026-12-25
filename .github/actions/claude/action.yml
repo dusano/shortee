@@ -1,0 +1,70 @@
+# Runs Claude Code in an agent job of the factory, without a GitHub token.
+#
+# The factory used anthropics/claude-code-action, which writes the workflow token into the git remote of the
+# working tree in agent mode (and has no input to turn that off), so Claude Code could read and use it. Here
+# Claude Code gets no GitHub token at all: the job checks out with persist-credentials: false, and this action
+# passes only the API key. CLAUDE_CODE_SUBPROCESS_ENV_SCRUB also keeps the API key out of the commands that Claude
+# Code runs.
+#
+# It installs the version of Claude Code that factory.yaml names (tools.claude-code), prints one line per tool call
+# and message as the session goes (not the contents of files or the output of commands), and writes the whole
+# session as a JSON array to the file of the output execution_file. It fails when the session ends with an error.
+name: Claude Code
+description: Runs Claude Code with a prompt, without a GitHub token
+inputs:
+  prompt:
+    description: The prompt
+    required: true
+  anthropic-api-key:
+    description: The API key of Anthropic
+    required: true
+  model:
+    description: The model
+    required: true
+  max-turns:
+    description: The most turns of the session
+    required: true
+  allowed-tools:
+    description: The tools that Claude Code may use, separated by commas
+    required: true
+  disallowed-tools:
+    description: The tools that Claude Code may not use, separated by commas
+    default: ""
+  add-dir:
+    description: A folder outside the working tree that Claude Code may use
+    default: ""
+outputs:
+  execution_file:
+    description: The session as a JSON array of messages
+    value: ${{ steps.run.outputs.execution_file }}
+runs:
+  using: composite
+  steps:
+    - name: Install Claude Code
+      shell: bash
+      run: |
+        set -euo pipefail
+        version="$(yq '.tools["claude-code"]' factory.yaml)"
+        curl -fsSL https://claude.ai/install.sh | bash -s -- "$version"
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+    - name: Run Claude Code
+      id: run
+      shell: bash
+      env:
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+        PROMPT: ${{ inputs.prompt }}
+        MODEL: ${{ inputs.model }}
+        MAX_TURNS: ${{ inputs.max-turns }}
+        ALLOWED: ${{ inputs.allowed-tools }}
+        DISALLOWED: ${{ inputs.disallowed-tools }}
+        ADD_DIR: ${{ inputs.add-dir }}
+      run: |
+        set -euo pipefail
+        out="$RUNNER_TEMP/claude-execution-output.json"
+        echo "execution_file=$out" >> "$GITHUB_OUTPUT"
+        args=(-p --model "$MODEL" --max-turns "$MAX_TURNS" --output-format stream-json --verbose --allowedTools "$ALLOWED")
+        [ -z "$DISALLOWED" ] || args+=(--disallowedTools "$DISALLOWED")
+        [ -z "$ADD_DIR" ] || args+=(--add-dir "$ADD_DIR")
+        printf '%s' "$PROMPT" | claude "${args[@]}" | node "$GITHUB_ACTION_PATH/progress.mjs" "$out"

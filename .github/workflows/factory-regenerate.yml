@@ -81,10 +81,9 @@ jobs:
 
       - name: Regenerate with Claude Code
         id: claude
-        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
+        uses: ./.github/actions/claude
         with:
-          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
-          github_token: ${{ github.token }}
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           prompt: |
             You are the regeneration step of a regenerative software factory, running in CI. There is no user to
             answer questions: never ask one.
@@ -99,18 +98,10 @@ jobs:
             Change no file that git tracks: the specs are the source of truth, and generated code is never fixed
             by changing them. Run no git command that changes the repository. When the specs contradict each other
             or cannot be implemented, stop and explain why in your last message.
-          claude_args: >-
-            --model ${{ vars.FACTORY_MODEL || 'claude-opus-5-6' }}
-            --max-turns 500
-            --allowedTools "Read,Write,Edit,Glob,Grep,Skill,TodoWrite,Bash"
-            --disallowedTools "Bash(git push:*),Bash(git commit:*),Bash(git reset:*),Bash(git checkout:*),Bash(git restore:*),Bash(git stash:*),Bash(git clean:*),Bash(gh:*)"
-
-      - name: Show the error of Claude Code
-        if: failure() && steps.claude.outcome == 'failure'
-        env:
-          OUTPUT: ${{ steps.claude.outputs.execution_file }}
-        run: |
-          jq -r '.[] | select(.type == "result") | "result: \(.result // "(none)")"' "$OUTPUT" || true
+          model: ${{ vars.FACTORY_MODEL || 'claude-opus-5-6' }}
+          max-turns: 500
+          allowed-tools: "Read,Write,Edit,Glob,Grep,Skill,TodoWrite,Bash"
+          disallowed-tools: "Bash(git push:*),Bash(git commit:*),Bash(git reset:*),Bash(git checkout:*),Bash(git restore:*),Bash(git stash:*),Bash(git clean:*),Bash(gh:*)"
 
       # The factory does not take the agent's word for it: it checks the repository and runs the tests itself.
       - name: Check the repository
