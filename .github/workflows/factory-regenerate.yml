@@ -9,22 +9,12 @@
 # plan, the checked requirements and the conformance tests) as the artifact `regeneration-<commit>`. Later steps
 # find the code by that name, so what is deployed is the code that was tested here.
 #
-# It runs:
-# - from the workflow factory-issue, for the pull request of an issue (a pull request that the workflow token
-#   opens starts no workflow, so factory-issue calls this one);
-# - for a pull request of this repository that changes memento/ or factory.yaml;
-# - by hand, on any branch.
+# It runs only from the workflow factory-issue, for the pull request of an issue with the label `factory`: every
+# step of the factory starts from such an issue. The repository also changes without the factory (pull requests of
+# developers, changes to the factory itself), and those are not regenerated.
 name: factory-regenerate
-run-name: >-
-  factory: regenerate ${{ inputs.ref || github.head_ref || github.ref_name }}
 
 on:
-  pull_request:
-    types: [opened, synchronize, reopened]
-    paths:
-      - memento/**
-      - factory.yaml
-  workflow_dispatch:
   workflow_call:
     inputs:
       ref:
@@ -34,11 +24,11 @@ on:
       pr:
         description: Pull request of the branch
         type: string
-        default: ""
+        required: true
       issue:
-        description: Issue of the run
+        description: Issue of the run, which shows its status
         type: string
-        default: ""
+        required: true
     outputs:
       commit:
         description: The commit of the memento that was regenerated (the artifact is code-<commit>)
@@ -48,78 +38,35 @@ permissions:
   contents: read
 
 jobs:
-  resolve:
-    # A pull request from a fork gets no secrets, and its code is not regenerated.
-    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+  start:
     runs-on: ubuntu-latest
     permissions:
-      contents: read
-      pull-requests: read
       issues: write
-    env:
-      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/factory
-
-      - name: Find the branch, the pull request and the issue
-        id: resolve
-        env:
-          EVENT: ${{ github.event_name }}
-          IN_REF: ${{ inputs.ref }}
-          IN_PR: ${{ inputs.pr }}
-          IN_ISSUE: ${{ inputs.issue }}
-          HEAD_REF: ${{ github.head_ref }}
-          PR_NUMBER: ${{ github.event.pull_request.number }}
-          MAIN: ${{ github.event.repository.default_branch }}
-        run: |
-          set -euo pipefail
-          ref="" pr="" issue=""
-          case "$EVENT" in
-            pull_request) ref="$HEAD_REF" pr="$PR_NUMBER" ;;
-            workflow_dispatch)
-              ref="$GITHUB_REF_NAME"
-              [ "$ref" = "$MAIN" ] || pr="$(gh pr list --head "$ref" --state open --json number --jq '.[0].number // empty')"
-              ;;
-            *) ref="$IN_REF" pr="$IN_PR" issue="$IN_ISSUE" ;;
-          esac
-          # The issue of a factory pull request is in its text.
-          if [ -z "$issue" ] && [ -n "$pr" ]; then
-            issue="$(gh pr view "$pr" --json body --jq '.body' | sed -n 's/.*<!-- factory-issue: \([0-9]*\) -->.*/\1/p' | head -n 1)"
-          fi
-          echo "Branch: $ref; pull request: ${pr:-none}; issue: ${issue:-none}"
-          {
-            echo "ref=$ref"
-            echo "pr=$pr"
-            echo "issue=$issue"
-            echo "status=${issue:-$pr}"
-          } >> "$GITHUB_OUTPUT"
-
       - name: Status
-        if: steps.resolve.outputs.status != ''
-        run: node .github/factory/status.mjs "${{ steps.resolve.outputs.status }}" 5 started "the code is being regenerated"
-    outputs:
-      ref: ${{ steps.resolve.outputs.ref }}
-      pr: ${{ steps.resolve.outputs.pr }}
-      issue: ${{ steps.resolve.outputs.issue }}
-      status: ${{ steps.resolve.outputs.status }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ inputs.issue }}
+        run: node .github/factory/status.mjs "$ISSUE" 5 started "the code is being regenerated"
 
   # Claude Code runs commands here (it installs packages and runs tests), so this job only reads the repository and
   # has no credentials for it. The checks after Claude Code use the factory's own copy of the test scripts.
   regenerate:
-    needs: resolve
+    needs: start
     runs-on: ubuntu-latest
     timeout-minutes: 120
     concurrency:
-      group: factory-regenerate-${{ needs.resolve.outputs.ref }}
+      group: factory-regenerate-${{ inputs.ref }}
       cancel-in-progress: true
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.resolve.outputs.ref }}
+          ref: ${{ inputs.ref }}
           persist-credentials: false
 
       - id: setup
@@ -219,12 +166,11 @@ jobs:
       conformance: ${{ steps.conformance.outputs.passed }}
 
   report:
-    needs: [resolve, regenerate]
-    if: always() && needs.resolve.outputs.status != ''
+    needs: [start, regenerate]
+    if: always()
     runs-on: ubuntu-latest
     permissions:
       issues: write
-      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -232,9 +178,9 @@ jobs:
       - env:
           GH_TOKEN: ${{ github.token }}
           RESULT: ${{ needs.regenerate.result }}
-          STATUS: ${{ needs.resolve.outputs.status }}
+          STATUS: ${{ inputs.issue }}
           SHA: ${{ needs.regenerate.outputs.commit }}
-          PR: ${{ needs.resolve.outputs.pr }}
+          PR: ${{ inputs.pr }}
           UNIT: ${{ needs.regenerate.outputs.unit }}
           CONFORMANCE: ${{ needs.regenerate.outputs.conformance }}
         run: |
