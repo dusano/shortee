@@ -1,0 +1,244 @@
+# Step ⑤ of the factory: regenerates the code from the memento.
+#
+# Claude Code regenerates the code of the top module of factory.yaml with the rs-toolkit regeneration engine
+# (the `regenerate` skill). The factory does not take its word for the result: it checks that no tracked file
+# changed, and runs the unit tests and the conformance tests itself, with the scripts of memento/test_scripts.
+#
+# The regenerated code is not committed (src/ is in .gitignore). It is kept as the artifact
+# `code-<commit>` of the run, named after the commit of the memento, and the record of the regeneration (its
+# plan, the checked requirements and the conformance tests) as the artifact `regeneration-<commit>`. Later steps
+# find the code by that name, so what is deployed is the code that was tested here.
+#
+# It runs:
+# - from the workflow factory-issue, for the pull request of an issue (a pull request that the workflow token
+#   opens starts no workflow, so factory-issue calls this one);
+# - for a pull request of this repository that changes memento/ or factory.yaml;
+# - by hand, on any branch.
+name: factory-regenerate
+run-name: >-
+  factory: regenerate ${{ inputs.ref || github.head_ref || github.ref_name }}
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    paths:
+      - memento/**
+      - factory.yaml
+  workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Branch to regenerate
+        type: string
+        required: true
+      pr:
+        description: Pull request of the branch
+        type: string
+        default: ""
+      issue:
+        description: Issue of the run
+        type: string
+        default: ""
+    outputs:
+      commit:
+        description: The commit of the memento that was regenerated (the artifact is code-<commit>)
+        value: ${{ jobs.regenerate.outputs.commit }}
+
+permissions:
+  contents: read
+
+jobs:
+  resolve:
+    # A pull request from a fork gets no secrets, and its code is not regenerated.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/factory
+
+      - name: Find the branch, the pull request and the issue
+        id: resolve
+        env:
+          EVENT: ${{ github.event_name }}
+          IN_REF: ${{ inputs.ref }}
+          IN_PR: ${{ inputs.pr }}
+          IN_ISSUE: ${{ inputs.issue }}
+          HEAD_REF: ${{ github.head_ref }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          MAIN: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          ref="" pr="" issue=""
+          case "$EVENT" in
+            pull_request) ref="$HEAD_REF" pr="$PR_NUMBER" ;;
+            workflow_dispatch)
+              ref="$GITHUB_REF_NAME"
+              [ "$ref" = "$MAIN" ] || pr="$(gh pr list --head "$ref" --state open --json number --jq '.[0].number // empty')"
+              ;;
+            *) ref="$IN_REF" pr="$IN_PR" issue="$IN_ISSUE" ;;
+          esac
+          # The issue of a factory pull request is in its text.
+          if [ -z "$issue" ] && [ -n "$pr" ]; then
+            issue="$(gh pr view "$pr" --json body --jq '.body' | sed -n 's/.*<!-- factory-issue: \([0-9]*\) -->.*/\1/p' | head -n 1)"
+          fi
+          echo "Branch: $ref; pull request: ${pr:-none}; issue: ${issue:-none}"
+          {
+            echo "ref=$ref"
+            echo "pr=$pr"
+            echo "issue=$issue"
+            echo "status=${issue:-$pr}"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Status
+        if: steps.resolve.outputs.status != ''
+        run: node .github/factory/status.mjs "${{ steps.resolve.outputs.status }}" 5 started "the code is being regenerated"
+    outputs:
+      ref: ${{ steps.resolve.outputs.ref }}
+      pr: ${{ steps.resolve.outputs.pr }}
+      issue: ${{ steps.resolve.outputs.issue }}
+      status: ${{ steps.resolve.outputs.status }}
+
+  # Claude Code runs commands here (it installs packages and runs tests), so this job only reads the repository and
+  # has no credentials for it. The checks after Claude Code use the factory's own copy of the test scripts.
+  regenerate:
+    needs: resolve
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    concurrency:
+      group: factory-regenerate-${{ needs.resolve.outputs.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.resolve.outputs.ref }}
+          persist-credentials: false
+
+      - id: setup
+        uses: ./.github/actions/factory-setup
+
+      - name: Remember the commit and keep the test scripts
+        id: commit
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/test_scripts"
+          cp memento/test_scripts/*.sh "$RUNNER_TEMP/test_scripts/"
+
+      - name: Regenerate with Claude Code
+        id: claude
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ github.token }}
+          prompt: |
+            You are the regeneration step of a regenerative software factory, running in CI. There is no user to
+            answer questions: never ask one.
+
+            Use the `regenerate` skill to regenerate `${{ steps.setup.outputs.spec }}` with the rs-toolkit
+            regeneration engine (codeplain is not installed: do not ask which engine to use). The factory pins the
+            version of rs-toolkit: skip the check `check-rs-toolkit-version`. Work from the folder of that module,
+            where its config.yaml is: the working files go to `memento/plain_module/` and `memento/.rs-toolkit/`,
+            and the final copy goes to the build-dest of config.yaml (`src/` at the root of the repository, which
+            is empty).
+
+            Change no file that git tracks: the specs are the source of truth, and generated code is never fixed
+            by changing them. Run no git command that changes the repository. When the specs contradict each other
+            or cannot be implemented, stop and explain why in your last message.
+          claude_args: >-
+            --model ${{ vars.FACTORY_MODEL || 'claude-opus-5-6' }}
+            --max-turns 500
+            --allowedTools "Read,Write,Edit,Glob,Grep,Skill,TodoWrite,Bash"
+            --disallowedTools "Bash(git push:*),Bash(git commit:*),Bash(git reset:*),Bash(git checkout:*),Bash(git restore:*),Bash(git stash:*),Bash(git clean:*),Bash(gh:*)"
+
+      - name: Show the error of Claude Code
+        if: failure() && steps.claude.outcome == 'failure'
+        env:
+          OUTPUT: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          jq -r '.[] | select(.type == "result") | "result: \(.result // "(none)")"' "$OUTPUT" || true
+
+      # The factory does not take the agent's word for it: it checks the repository and runs the tests itself.
+      - name: Check the repository
+        run: |
+          set -euo pipefail
+          changed="$(git status --porcelain --untracked-files=no)"
+          [ -z "$changed" ] || { echo "::error::The regeneration changed files that git tracks:"; echo "$changed"; exit 1; }
+          [ -f src/package.json ] || { echo "::error::The regeneration left no src/package.json."; exit 1; }
+          [ -d memento/plain_module/tests ] || { echo "::error::The regeneration wrote no conformance tests."; exit 1; }
+
+      - name: Unit tests
+        id: unit
+        run: |
+          set -uo pipefail
+          bash "$RUNNER_TEMP/test_scripts/run_unittests_node.sh" src 2>&1 | tee "$RUNNER_TEMP/unit.log"
+          code="${PIPESTATUS[0]}"
+          echo "passed=$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/unit.log" | grep -oE 'Tests +[0-9]+ passed' | tail -n 1 | grep -oE '[0-9]+')" >> "$GITHUB_OUTPUT"
+          exit "$code"
+
+      - name: Conformance tests
+        id: conformance
+        run: |
+          set -uo pipefail
+          bash "$RUNNER_TEMP/test_scripts/prepare_environment_node.sh" src || exit 1
+          bash "$RUNNER_TEMP/test_scripts/run_conformance_tests_node.sh" src memento/plain_module/tests 2>&1 | tee "$RUNNER_TEMP/conformance.log"
+          code="${PIPESTATUS[0]}"
+          echo "passed=$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/conformance.log" | grep -oE 'Tests +[0-9]+ passed' | tail -n 1 | grep -oE '[0-9]+')" >> "$GITHUB_OUTPUT"
+          exit "$code"
+
+      - name: Clean the code
+        run: rm -rf src/node_modules src/dist
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: code-${{ steps.commit.outputs.sha }}
+          path: src
+          include-hidden-files: true
+          if-no-files-found: error
+
+      # The record of the regeneration: its plan, the checked requirements and the conformance tests.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.commit.outcome == 'success'
+        with:
+          name: regeneration-${{ steps.commit.outputs.sha }}
+          include-hidden-files: true
+          path: |
+            memento/.rs-toolkit
+            memento/plain_module/tests
+          if-no-files-found: ignore
+    outputs:
+      commit: ${{ steps.commit.outputs.sha }}
+      unit: ${{ steps.unit.outputs.passed }}
+      conformance: ${{ steps.conformance.outputs.passed }}
+
+  report:
+    needs: [resolve, regenerate]
+    if: always() && needs.resolve.outputs.status != ''
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/factory
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.regenerate.result }}
+          STATUS: ${{ needs.resolve.outputs.status }}
+          SHA: ${{ needs.regenerate.outputs.commit }}
+          UNIT: ${{ needs.regenerate.outputs.unit }}
+          CONFORMANCE: ${{ needs.regenerate.outputs.conformance }}
+        run: |
+          case "$RESULT" in
+            success) node .github/factory/status.mjs "$STATUS" 5 success "code of ${SHA:0:7}: ${UNIT:-?} unit tests and ${CONFORMANCE:-?} conformance tests pass" ;;
+            cancelled) node .github/factory/status.mjs "$STATUS" 5 skipped "cancelled by a newer run" ;;
+            *) node .github/factory/status.mjs "$STATUS" 5 failure "see the run" ;;
+          esac
