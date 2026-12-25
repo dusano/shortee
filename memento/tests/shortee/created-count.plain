@@ -1,0 +1,18 @@
+---
+module: shortee
+func_id: created-count
+---
+
+***conformance tests***
+
+# count-line
+`GET /` shows, after the text `Shortee is an open source URL shortener demo.` and before :ShortenForm:, one line `<n> short URLs created`, or `1 short URL created` when the number is 1, where `<n>` is digits only.
+
+# count-after-create
+Submitting :ShortenForm: with URL `https://example.com/count` returns a page whose count line shows a number 1 higher than the `GET /` before it.
+- The next `GET /` shows the same number as that page.
+
+# same-url-counted-twice
+Submitting :ShortenForm: twice with URL `https://example.com/twice` raises the number in the count line of `GET /` by 2.
+
+***acceptance tests***
