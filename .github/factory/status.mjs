@@ -1,13 +1,18 @@
 // Writes the status of a factory run to an issue (or, for a pull request with no issue, to the pull request).
 //
 // The first comment of the factory on the issue is the status of the run: one line per step
-// (① triage, ② memento change, ③ memento check, ④ memento review, ⑤ regeneration, ⑥ preview, ⑦ production). Each call edits that comment; when a step ends
-// (success or failure), a short comment marks it too.
+// (① triage, ② memento change, ③ memento check, ④ memento review, ⑤ regeneration, ⑥ preview, ⑦ production).
+// Each call edits that comment, which notifies nobody. A new comment, which notifies everyone who follows the
+// issue, is posted only when the run ends: when a step fails, or with --final, which the step that ends a
+// successful run passes. (Questions and hand-overs to a developer are comments of their own.)
 //
-// Usage: node status.mjs <number> <step 1-7> <started|success|failure|skipped|waiting|escalated> [note]
+// Usage: node status.mjs [--final] <number> <step 1-7> <started|success|failure|skipped|waiting|escalated> [note]
 // Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_RUN_ID.
 
-const [number, stepArg, state, note = ''] = process.argv.slice(2);
+const args = process.argv.slice(2);
+const final = args[0] === '--final';
+if (final) args.shift();
+const [number, stepArg, state, note = ''] = args;
 const step = Number(stepArg);
 const STEPS = ['triage', 'memento change', 'memento check', 'memento review', 'regeneration', 'preview', 'production'];
 const MARKS = ['①', '②', '③', '④', '⑤', '⑥', '⑦'];
@@ -15,7 +20,7 @@ const ICONS = { pending: '⚪', started: '🟡', success: '🟢', failure: '🔴
 const MARKER = '<!-- factory-status -->';
 
 if (!number || !(step >= 1 && step <= STEPS.length) || !(state in ICONS) || state === 'pending') {
-  console.error('usage: status.mjs <number> <step 1-7> <started|success|failure|skipped|waiting|escalated> [note]');
+  console.error('usage: status.mjs [--final] <number> <step 1-7> <started|success|failure|skipped|waiting|escalated> [note]');
   process.exit(2);
 }
 
@@ -79,9 +84,11 @@ try {
     await api(`/issues/${number}/comments`, { method: 'POST', body: JSON.stringify({ body }) });
   }
 
-  if (state === 'success' || state === 'failure') {
-    const line = `${ICONS[state]} ${MARKS[step - 1]} ${STEPS[step - 1]}: ${state}${note ? ` — ${note}` : ''} ([run](${runUrl}))`;
-    await api(`/issues/${number}/comments`, { method: 'POST', body: JSON.stringify({ body: line }) });
+  // The run ends: one comment, so that whoever follows the issue hears of it once.
+  if (state === 'failure' || (final && state === 'success')) {
+    const heading = state === 'failure' ? '**The factory run failed**' : '**The factory run is done**';
+    const line = `${ICONS[state]} ${MARKS[step - 1]} ${STEPS[step - 1]}${note ? ` — ${note}` : ''} ([run](${runUrl}))`;
+    await api(`/issues/${number}/comments`, { method: 'POST', body: JSON.stringify({ body: `${heading}\n\n${line}` }) });
   }
   console.log(`#${number}: ${MARKS[step - 1]} ${STEPS[step - 1]} ${state}${note ? ` (${note})` : ''}`);
 } catch (err) {
