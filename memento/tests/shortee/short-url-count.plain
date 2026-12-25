@@ -1,0 +1,21 @@
+---
+module: shortee
+func_id: short-url-count
+---
+
+***conformance tests***
+
+# count-shown
+`GET /` shows one line below :ShortenForm: that is `1 short URL created`, or `<n> short URLs created` with `<n>` in plain digits other than `1`.
+
+# count-includes-new-url
+Submitting :ShortenForm: with URL `https://example.com/counted` shows a home page whose count is 1 higher than on a `GET /` just before.
+- A `GET /` after it shows the same count as that page.
+
+# same-url-counts-again
+Submitting :ShortenForm: twice with URL `https://example.com/twice` raises the count on `GET /` by 2.
+
+# visit-not-counted
+`GET /<alias>` for a :ShortUrl: created in this scenario leaves the count on `GET /` unchanged.
+
+***acceptance tests***
