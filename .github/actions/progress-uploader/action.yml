@@ -1,0 +1,27 @@
+# Starts the progress uploader of a job in which Claude Code runs, so that a job next to it can show the progress live.
+#
+# The uploader puts the files it watches into an artifact `<prefix>-<NNN>` of the run whenever they change (at most
+# every few seconds). Artifacts are the only channel out of the job: it has no token to write anywhere, and GitHub
+# publishes neither the log nor the annotations of a step before the step ends.
+#
+# Uploading needs the runtime token of the runner, which only a node action gets. This action reads it, starts the
+# uploader as a detached process with a clean environment, hands it the token over stdin, and exits. So the token is
+# in no environment that Claude Code could read (/proc/<pid>/environ is readable by the same user), and the memory of
+# the uploader is not readable to Claude Code either (ptrace_scope 1: only a parent may read a process's memory).
+# The token can only upload and download the artifacts of this run, so its misuse would at worst fake the progress or
+# make the run fail. The uploader stops when the job ends.
+name: Progress uploader
+description: Uploads files as artifacts of the run whenever they change, while the job goes on
+inputs:
+  files:
+    description: The files to watch and upload, separated by newlines
+    required: true
+  prefix:
+    description: The prefix of the names of the artifacts
+    default: progress
+  interval:
+    description: The shortest time between two uploads, in seconds
+    default: "10"
+runs:
+  using: node24
+  main: start.mjs

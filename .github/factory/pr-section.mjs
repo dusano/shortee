@@ -3,15 +3,11 @@
 // heading of its own. The content comes from stdin.
 //
 // Usage: node pr-section.mjs <pull request> <name> <heading>   (content on stdin)
+//        or import { writeSection } from it.
 // Environment: GH_TOKEN, GITHUB_REPOSITORY.
 import { readFileSync } from 'node:fs';
+import { pathToFileURL } from 'node:url';
 
-const [pr, name, heading] = process.argv.slice(2);
-if (!pr || !name || !heading) {
-  console.error('usage: pr-section.mjs <pull request> <name> <heading>   (content on stdin)');
-  process.exit(2);
-}
-const content = readFileSync(0, 'utf8').trim();
 const { GH_TOKEN, GITHUB_REPOSITORY } = process.env;
 
 const api = async (path, init = {}) => {
@@ -40,11 +36,23 @@ export function replaceSection(body, name, heading, content) {
   return `${body.trimEnd()}\n\n${section}`.trimEnd();
 }
 
-try {
-  const { body } = await api(`/pulls/${pr}`);
-  await api(`/pulls/${pr}`, { method: 'PATCH', body: JSON.stringify({ body: replaceSection(body ?? '', name, heading, content) }) });
-  console.log(`#${pr}: the section ${name} is written`);
-} catch (err) {
-  // The section is a report: an error here never fails the factory.
-  console.log(`::warning::Cannot write the section ${name} of #${pr}: ${err.message}`);
+export async function writeSection(pr, name, heading, content) {
+  try {
+    const { body } = await api(`/pulls/${pr}`);
+    const next = replaceSection(body ?? '', name, heading, content.trim());
+    if (next !== body) await api(`/pulls/${pr}`, { method: 'PATCH', body: JSON.stringify({ body: next }) });
+    console.log(`#${pr}: the section ${name} is written`);
+  } catch (err) {
+    // The section is a report: an error here never fails the factory.
+    console.log(`::warning::Cannot write the section ${name} of #${pr}: ${err.message}`);
+  }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const [pr, name, heading] = process.argv.slice(2);
+  if (!pr || !name || !heading) {
+    console.error('usage: pr-section.mjs <pull request> <name> <heading>   (content on stdin)');
+    process.exit(2);
+  }
+  await writeSection(pr, name, heading, readFileSync(0, 'utf8'));
 }
