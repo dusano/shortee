@@ -1,6 +1,7 @@
 // Reads the stream-json output of `claude -p` from stdin. Prints one line per tool call and message, as they come
-// (the tool, and the command, file or skill it is for; never the contents of files or the output of commands),
-// and writes the session as a JSON array to the file given as the argument. Exits 1 when the session ends with an
+// (the tool, and the command, file or skill it is for; never the contents of files or the output of commands) and
+// the last message of Claude Code in full, which says what it did or why it stopped. Writes the session as a JSON
+// array to the file given as the argument. Exits 1 when the session ends with an
 // error or without a result.
 import { createInterface } from 'node:readline';
 import { writeFileSync } from 'node:fs';
@@ -57,6 +58,13 @@ writeFileSync(out, JSON.stringify(messages, null, 2));
 if (!result) {
   console.log(`::error::Claude Code ended without a result.`);
   process.exit(1);
+}
+// The last message says what Claude Code did, or why it stopped: a session can end with success without doing its
+// work, and the checks after it then need this to explain their failure.
+if (result.result?.trim()) {
+  console.log('::group::The last message of Claude Code');
+  console.log(result.result.trim());
+  console.log('::endgroup::');
 }
 const cost = typeof result.total_cost_usd === 'number' ? `, $${result.total_cost_usd.toFixed(2)}` : '';
 console.log(`[${clock()}] ${result.subtype}: ${result.num_turns} turns${cost}, ${result.permission_denials?.length ?? result.permission_denials_count ?? 0} denied tool call(s)`);
