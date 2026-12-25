@@ -38,24 +38,44 @@ permissions:
   contents: read
 
 jobs:
+  # Runs next to the job regenerate: the status of the issue, and the section `Regeneration` of the pull request, which
+  # links to the log of that job while it runs (the log shows a line per step of Claude Code). The job regenerate cannot
+  # write to the pull request itself: it has no token.
   start:
     runs-on: ubuntu-latest
     permissions:
       issues: write
+      pull-requests: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/factory
       - name: Status
         env:
-          GH_TOKEN: ${{ github.token }}
           ISSUE: ${{ inputs.issue }}
         run: node .github/factory/status.mjs "$ISSUE" 5 started "the code is being regenerated"
+      - name: Show the regeneration in the pull request
+        env:
+          PR: ${{ inputs.pr }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          # The address of the log of the job regenerate, once it has started (it waits for a runner too).
+          url=""
+          for _ in $(seq 1 30); do
+            url="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs" \
+              --jq '[.jobs[] | select((.name | test("(^|/ )regenerate$")) and .status == "in_progress")][0].html_url // empty' || true)"
+            [ -z "$url" ] || break
+            sleep 5
+          done
+          printf '> ⏳ **The code is being regenerated.** [Follow the progress](%s): the log shows each step of Claude Code as it goes.\n' \
+            "${url:-$RUN_URL}" | node .github/factory/pr-section.mjs "$PR" regeneration Regeneration
 
   # Claude Code runs commands here (it installs packages and runs tests), so this job only reads the repository and
   # has no credentials for it. The checks after Claude Code use the factory's own copy of the test scripts.
   regenerate:
-    needs: start
     runs-on: ubuntu-latest
     timeout-minutes: 120
     concurrency:
@@ -78,6 +98,7 @@ jobs:
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/test_scripts"
           cp memento/test_scripts/*.sh "$RUNNER_TEMP/test_scripts/"
+          cp .github/factory/regeneration-summary.mjs "$RUNNER_TEMP/"
 
       - name: Regenerate with Claude Code
         id: claude
@@ -132,6 +153,18 @@ jobs:
           echo "passed=$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/conformance.log" | grep -oE 'Tests +[0-9]+ passed' | tail -n 1 | grep -oE '[0-9]+')" >> "$GITHUB_OUTPUT"
           exit "$code"
 
+      # For the section `Regeneration` of the pull request, also when the regeneration failed.
+      - name: Summarize the regeneration
+        id: summary
+        if: always() && steps.commit.outcome == 'success'
+        env:
+          SPEC: ${{ steps.setup.outputs.spec }}
+          EXECUTION: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          summary="$(node "$RUNNER_TEMP/regeneration-summary.mjs" "$SPEC" memento/.rs-toolkit/regeneration-plan.md "$EXECUTION")"
+          echo "$summary"
+          echo "json=$summary" >> "$GITHUB_OUTPUT"
+
       - name: Clean the code
         run: rm -rf src/node_modules src/dist
 
@@ -156,6 +189,7 @@ jobs:
       commit: ${{ steps.commit.outputs.sha }}
       unit: ${{ steps.unit.outputs.passed }}
       conformance: ${{ steps.conformance.outputs.passed }}
+      summary: ${{ steps.summary.outputs.json }}
 
   report:
     needs: [start, regenerate]
@@ -163,6 +197,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       issues: write
+      pull-requests: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -185,3 +220,14 @@ jobs:
             cancelled) node .github/factory/status.mjs "$STATUS" 5 skipped "cancelled by a newer run" ;;
             *) node .github/factory/status.mjs "$STATUS" 5 failure "see the run" ;;
           esac
+      - name: Show the regeneration in the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          RESULT: ${{ needs.regenerate.result }}
+          SUMMARY: ${{ needs.regenerate.outputs.summary }}
+          SHA: ${{ needs.regenerate.outputs.commit }}
+          UNIT: ${{ needs.regenerate.outputs.unit }}
+          CONFORMANCE: ${{ needs.regenerate.outputs.conformance }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node .github/factory/regeneration-section.mjs | node .github/factory/pr-section.mjs "$PR" regeneration Regeneration
