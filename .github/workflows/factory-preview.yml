@@ -7,8 +7,8 @@
 # `code-<hash>`, the hash of the code, and `pr-<number>`, the latest of the pull request. The pull request gets a
 # section `Preview` that says how to run it. The production (step ⑦) will run the same image, with no new build.
 #
-# Layer 2, a preview at an address of its own on a host that the fork chooses, is not here yet: the step ends with
-# "no preview host", and the image to run locally.
+# Layer 2, a preview at an address of its own on a host that the fork chooses, is not here yet. Without a preview host
+# the step succeeds with the image to run locally: a preview host is optional.
 #
 # The image is built for linux/amd64 and linux/arm64 (Apple Silicon), each natively on a runner of its own
 # (ubuntu-24.04-arm is free for public repositories). A private fork, which has no free arm64 runner, sets the repository
@@ -226,17 +226,19 @@ jobs:
             ref="$IMAGE:code-$HASH"
             platforms="$(jq -r 'map("linux/" + .) | join(" and ")' <<<"$PLATFORMS")"
             {
-              echo "> ⚫ **No preview host is set up**, so there is no address to try it at. The image of the code is ready: run it locally with Docker, then open http://localhost:8080."
+              echo "> 🟢 **The image of the code is ready.** Run it locally with Docker, then open http://localhost:8080 (Ctrl+C stops it)."
               echo
               echo '```sh'
-              echo "docker run --rm -p 8080:8080 -e PORT=8080 -e APP_BASE_URL=http://localhost:8080 $ref"
+              echo "docker run --rm --init -p 8080:8080 -e PORT=8080 -e APP_BASE_URL=http://localhost:8080 $ref"
               echo '```'
               echo
               echo "<sub>Image \`$ref\` (\`${DIGEST:0:19}…\`) for $platforms, built from the memento at \`${COMMIT:0:7}\`. The tag \`pr-$PR\` follows the latest code of this pull request.</sub>"
+              echo
+              echo "For an online preview, set up a preview host."
             } | node .github/factory/pr-section.mjs "$PR" preview Preview
-            # The last step of a run until a preview host is set up: its comment tells the issue that the run is done.
-            node .github/factory/status.mjs --final "$ISSUE" 6 skipped \
-              "no preview host; image \`$ref\` to run locally; pull request #$PR is ready for review"
+            # The last step of a run without a preview host: its comment tells the issue that the run is done.
+            node .github/factory/status.mjs --final "$ISSUE" 6 success \
+              "image \`$ref\` to run locally; pull request #$PR is ready for review"
           else
             if [ "$BUILD" != success ]; then what="built"; else what="pushed to the GitHub Container Registry"; fi
             echo "> ❌ **The image could not be $what.** See [the run]($RUN_URL)." \
