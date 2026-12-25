@@ -1,21 +1,21 @@
 // Writes the status of a factory run to an issue (or, for a pull request with no issue, to the pull request).
 //
 // The first comment of the factory on the issue is the status of the run: one line per step
-// (① triage, ② memento change, ③ regeneration, ④ preview, ⑤ production). Each call edits that comment; when a step ends
+// (① triage, ② memento change, ③ memento check, ④ regeneration, ⑤ preview, ⑥ production). Each call edits that comment; when a step ends
 // (success or failure), a short comment marks it too.
 //
-// Usage: node status.mjs <number> <step 1-5> <started|success|failure|skipped|waiting|escalated> [note]
+// Usage: node status.mjs <number> <step 1-6> <started|success|failure|skipped|waiting|escalated> [note]
 // Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_RUN_ID.
 
 const [number, stepArg, state, note = ''] = process.argv.slice(2);
 const step = Number(stepArg);
-const STEPS = ['triage', 'memento change', 'regeneration', 'preview', 'production'];
-const MARKS = ['①', '②', '③', '④', '⑤'];
+const STEPS = ['triage', 'memento change', 'memento check', 'regeneration', 'preview', 'production'];
+const MARKS = ['①', '②', '③', '④', '⑤', '⑥'];
 const ICONS = { pending: '⚪', started: '🟡', success: '🟢', failure: '🔴', skipped: '⚫', waiting: '⏸️', escalated: '🟣' };
 const MARKER = '<!-- factory-status -->';
 
-if (!number || !(step >= 1 && step <= 5) || !(state in ICONS) || state === 'pending') {
-  console.error('usage: status.mjs <number> <step 1-5> <started|success|failure|skipped|waiting|escalated> [note]');
+if (!number || !(step >= 1 && step <= STEPS.length) || !(state in ICONS) || state === 'pending') {
+  console.error('usage: status.mjs <number> <step 1-6> <started|success|failure|skipped|waiting|escalated> [note]');
   process.exit(2);
 }
 
@@ -67,6 +67,8 @@ try {
   const fresh = STEPS.map(() => ({ state: 'pending', note: '', run: '' }));
   // A new triage starts a new run: the later steps go back to pending.
   let steps = existing ? readState(existing.body) ?? fresh : fresh;
+  // A status written with fewer steps (an older version of the factory) gets the missing ones as pending.
+  steps = fresh.map((empty, i) => steps[i] ?? empty);
   if (step === 1 && state === 'started') steps = fresh;
   steps[step - 1] = { state, note, run: runUrl };
 
