@@ -561,7 +561,6 @@ jobs:
             gh pr create --head "$BRANCH" --base "${{ github.event.repository.default_branch }}" --title "$title" --body-file "$RUNNER_TEMP/factory/pr.md"
             pr="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')"
           fi
-          gh issue comment "$ISSUE" --body "**The factory changed the memento:** #${pr}"
           summary="$(jq -r '.functionalities | "\(.new | length) new, \(.changed | length) changed, \(.deleted | length) deleted functionalities"' "$RUNNER_TEMP/factory/check.json")"
           node .github/factory/status.mjs "$ISSUE" 3 success "${summary}; pull request #${pr}"
 
