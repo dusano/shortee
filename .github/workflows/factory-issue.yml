@@ -11,8 +11,9 @@
 #   resources may change. Then another Claude Code session reviews the change (step ④, the prompt is
 #   .github/factory/review-prompt.md): is it dangerous, unwanted or stupid? When it approves, the factory opens a
 #   pull request on the branch `factory/issue-<number>` and calls factory-regenerate, which regenerates the
-#   code (step ⑤). When Claude Code cannot make the change without a developer, the change fails the check, or
-#   the review escalates it, the factory hands the issue to a developer, as for escalate.
+#   code (step ⑤), and factory-preview, which builds the image of the code and tells how to try it (step ⑥).
+#   When Claude Code cannot make the change without a developer, the change fails the check, or the review
+#   escalates it, the factory hands the issue to a developer, as for escalate.
 # - clarify: the factory comments its questions on the issue and adds the label `factory:needs-info`. The next
 #   answer starts the next round. There are at most 3 rounds; in the last one the factory must decide.
 # - escalate: the request is not straightforward (architecture, security, size). The factory comments why
@@ -699,6 +700,22 @@ jobs:
       pr: ${{ needs.pull-request.outputs.number }}
       issue: ${{ github.event.issue.number }}
     secrets: inherit
+
+  # Step ⑥, after a successful regeneration: the image of the code, and the section Preview of the pull request.
+  preview:
+    needs: [pull-request, regenerate]
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      packages: write
+    uses: ./.github/workflows/factory-preview.yml
+    with:
+      commit: ${{ needs.regenerate.outputs.commit }}
+      code-artifact-id: ${{ needs.regenerate.outputs.code-artifact-id }}
+      code-hash: ${{ needs.regenerate.outputs.code-hash }}
+      pr: ${{ needs.pull-request.outputs.number }}
+      issue: ${{ github.event.issue.number }}
 
   failed:
     needs: [gate, triage, report, memento, memento-check, memento-review, hand-over, pull-request]

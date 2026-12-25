@@ -38,6 +38,12 @@ on:
       commit:
         description: The commit of the memento that was regenerated (the artifact is code-<commit>)
         value: ${{ jobs.regenerate.outputs.commit }}
+      code-artifact-id:
+        description: The id of the artifact code-<commit>, which later steps download (not its name)
+        value: ${{ jobs.regenerate.outputs.code_artifact_id }}
+      code-hash:
+        description: The hash of the code that the tests passed, which later steps check
+        value: ${{ jobs.regenerate.outputs.code_hash }}
 
 permissions:
   contents: read
@@ -138,6 +144,21 @@ jobs:
           [ -f src/package.json ] || { echo "::error::The regeneration left no src/package.json."; exit 1; }
           [ -d memento/plain_module/tests ] || { echo "::error::The regeneration wrote no conformance tests."; exit 1; }
 
+      # The tests do not need what an install or a build leaves in src/ (they copy the code to folders of their own).
+      - name: Clean the code
+        run: rm -rf src/node_modules src/dist
+
+      # The code as the tests get it. It is checked again before the upload: a process that Claude Code left behind
+      # could change it in between. (The command is in this file, which Claude Code cannot change.)
+      - name: Freeze the code
+        id: freeze
+        working-directory: src
+        run: |
+          set -euo pipefail
+          hash="$(find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d" " -f1)"
+          echo "Code hash: $hash"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
       - name: Unit tests
         id: unit
         run: |
@@ -169,10 +190,18 @@ jobs:
           echo "$summary"
           echo "json=$summary" >> "$GITHUB_OUTPUT"
 
-      - name: Clean the code
-        run: rm -rf src/node_modules src/dist
+      - name: Check that the code is the tested code
+        working-directory: src
+        env:
+          FROZEN: ${{ steps.freeze.outputs.hash }}
+        run: |
+          set -euo pipefail
+          hash="$(find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d" " -f1)"
+          [ "$hash" = "$FROZEN" ] || { echo "::error::The code changed after the tests ($FROZEN, now $hash): it is not uploaded."; exit 1; }
+          echo "The code is the tested code ($hash)."
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: code
         with:
           name: code-${{ steps.commit.outputs.sha }}
           path: src
@@ -191,6 +220,8 @@ jobs:
           if-no-files-found: ignore
     outputs:
       commit: ${{ steps.commit.outputs.sha }}
+      code_artifact_id: ${{ steps.code.outputs.artifact-id }}
+      code_hash: ${{ steps.freeze.outputs.hash }}
       unit: ${{ steps.unit.outputs.passed }}
       conformance: ${{ steps.conformance.outputs.passed }}
       summary: ${{ steps.summary.outputs.json }}
@@ -218,9 +249,7 @@ jobs:
           case "$RESULT" in
             success)
               note="code of ${SHA:0:7}: ${UNIT:-?} unit tests and ${CONFORMANCE:-?} conformance tests pass"
-              [ -z "$PR" ] || note="${note}; pull request #${PR} is ready for review"
-              # The last step of a run until the preview is built: its comment tells the issue that the run is done.
-              node .github/factory/status.mjs --final "$STATUS" 5 success "$note" ;;
+              node .github/factory/status.mjs "$STATUS" 5 success "$note" ;;
             cancelled) node .github/factory/status.mjs "$STATUS" 5 skipped "cancelled by a newer run" ;;
             *) node .github/factory/status.mjs "$STATUS" 5 failure "see the run" ;;
           esac
