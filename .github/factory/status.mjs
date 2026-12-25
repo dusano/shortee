@@ -6,9 +6,10 @@
 // issue, is posted only when the run ends: when a step fails, or with --final, which the step that ends a
 // successful run passes. (Questions and hand-overs to a developer are comments of their own.)
 //
-// A notification email shows a comment as it was created, and later edits change only what GitHub shows. So both
-// comments are created with a message for the email, which gives the context of the issue to a developer who knows
-// the repository, and are edited at once into what suits GitHub: the list of steps, and a one-line outcome.
+// Both comments also serve as the notification email, for a developer who knows the repository but not this issue.
+// GitHub writes the email from the comment as it is a moment after it was created, so each comment is complete when
+// created: the status comment starts with the context of the issue (its title, author and description) above the
+// list of steps, and the final comment gives the outcome of every step that ran.
 //
 // Usage: node status.mjs [--final] <number> <step 1-7> <started|success|failure|skipped|waiting|escalated> [note]
 // Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_RUN_ID.
@@ -51,11 +52,11 @@ const readState = (body) => {
   return m ? JSON.parse(m[1]) : null;
 };
 
-const render = (steps) =>
+const render = (steps, item) =>
   [
     MARKER,
     `<!-- factory-state ${JSON.stringify(steps)} -->`,
-    '**Factory run**',
+    ...context(item),
     '',
     ...steps.map((s, i) => {
       const detail = [s.note, s.run ? `[run](${s.run})` : ''].filter(Boolean).join(' · ');
@@ -71,27 +72,23 @@ async function findStatusComment() {
   }
 }
 
-// The email of the status comment: what the issue asks and who asked.
-function startEmail(item) {
-  const kind = item.pull_request ? 'pull request' : 'issue';
-  const author = item.user?.login ?? 'someone';
+// The context of the issue, at the top of the status comment: what it asks and who asked.
+function context(item) {
+  const kind = item.pull_request ? 'Pull request' : 'Issue';
   // The request is quoted with its mentions defused, so the quote notifies nobody again.
   let request = (item.body ?? '').trim().replace(/@(?=[\w-])/g, '@\u200b');
   if (request.length > 600) request = `${request.slice(0, 600).trimEnd()} …`;
   const quote = request ? request.split('\n').map((line) => `> ${line}`).join('\n') : '> (no description)';
   return [
-    MARKER,
-    `🏭 **The factory started on #${number}: ${item.title}**`,
+    `🏭 **Factory run on #${number}: ${item.title}**`,
     '',
-    `${kind[0].toUpperCase()}${kind.slice(1)} by @${author}:`,
+    `${kind} by @${item.user?.login ?? 'someone'}:`,
     '',
     quote,
-    '',
-    `[Follow the run](${runUrl})`,
-  ].join('\n');
+  ];
 }
 
-// The email of the final comment: the issue, and the outcome of every step that ran (the pull request, the notes of the
+// The final comment: the issue, and the outcome of every step that ran (the pull request, the notes of the
 // review, the tests, or the step that failed).
 function endEmail(item, steps) {
   const kind = item.pull_request ? 'Pull request' : 'Issue';
@@ -119,22 +116,17 @@ try {
   if (step === 1 && state === 'started') steps = fresh;
   steps[step - 1] = { state, note, run: runUrl };
 
-  const body = render(steps);
-  let id = existing?.id;
-  if (!id) {
-    // The email of a new comment shows it as it was created: a message for a person, not an empty list of steps.
-    const item = await api(`/issues/${number}`);
-    id = (await api(`/issues/${number}/comments`, { method: 'POST', body: JSON.stringify({ body: startEmail(item) }) })).id;
+  const item = await api(`/issues/${number}`);
+  const body = render(steps, item);
+  if (existing) {
+    await api(`/issues/comments/${existing.id}`, { method: 'PATCH', body: JSON.stringify({ body }) });
+  } else {
+    await api(`/issues/${number}/comments`, { method: 'POST', body: JSON.stringify({ body }) });
   }
-  await api(`/issues/comments/${id}`, { method: 'PATCH', body: JSON.stringify({ body }) });
 
   // The run ends: one comment, so that whoever follows the issue hears of it once.
   if (state === 'failure' || (final && state === 'success')) {
-    const item = await api(`/issues/${number}`);
-    const posted = await api(`/issues/${number}/comments`, { method: 'POST', body: JSON.stringify({ body: endEmail(item, steps) }) });
-    const heading = state === 'failure' ? '**The factory run failed**' : '**The factory run is done**';
-    const line = `${ICONS[state]} ${MARKS[step - 1]} ${STEPS[step - 1]}${note ? ` — ${note}` : ''} ([run](${runUrl}))`;
-    await api(`/issues/comments/${posted.id}`, { method: 'PATCH', body: JSON.stringify({ body: `${heading}\n\n${line}` }) });
+    await api(`/issues/${number}/comments`, { method: 'POST', body: JSON.stringify({ body: endEmail(item, steps) }) });
   }
   console.log(`#${number}: ${MARKS[step - 1]} ${STEPS[step - 1]} ${state}${note ? ` (${note})` : ''}`);
 } catch (err) {
