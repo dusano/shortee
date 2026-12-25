@@ -118,6 +118,7 @@ jobs:
       # The triage reads; it writes only the decision file (the check below fails on any change in the checkout).
       # Skill loads the rs-toolkit rules; plain-parser reads specs.
       - name: Run Claude Code
+        id: claude
         uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -128,6 +129,14 @@ jobs:
             --max-turns 80
             --add-dir ${{ runner.temp }}/factory
             --allowedTools "Read,Write,Glob,Grep,Skill,Bash(plain-parser:*),Bash(ls:*),Bash(cat:*),Bash(find:*),Bash(grep:*)"
+
+      # The action does not print Claude Code's own message when it fails (for example an API error).
+      - name: Show the error of Claude Code
+        if: failure() && steps.claude.outcome == 'failure'
+        env:
+          OUTPUT: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          jq -r '.[] | select(.type == "result") | "result: \(.result // "(none)")"' "$OUTPUT" || true
 
       - name: Check the decision
         id: result
@@ -220,9 +229,16 @@ jobs:
         run: |
           set -euo pipefail
           d="$RUNNER_TEMP/factory/decision.json"
+          # Questions come only in the rounds before the last one: in the last round the factory decides.
+          sets=$(( MAX_ROUNDS - 1 ))
+          if [ "$ROUND" -lt "$sets" ]; then
+            heading="set ${ROUND} of at most ${sets}"
+          else
+            heading="set ${ROUND} of ${sets}: after your answer, the factory decides and asks no more"
+          fi
           {
             echo "<!-- factory-questions -->"
-            echo "**The factory has questions** (round ${ROUND} of ${MAX_ROUNDS})"
+            echo "**The factory has questions** (${heading})"
             echo
             jq -r '.summary' "$d"
             echo
@@ -230,7 +246,7 @@ jobs:
             echo
             jq -r '.questions | to_entries[] | "\(.key + 1). \(.value)"' "$d"
             echo
-            echo "Answer in a comment on this issue (for example \`1a, 2b\`, or in your own words). The issue author or a maintainer can answer; the answer starts the next round."
+            echo "Answer in a comment on this issue (for example \`1a, 2b\`, or in your own words). The issue author or a maintainer can answer; the factory goes on when the answer is posted."
           } > "$RUNNER_TEMP/factory/comment.md"
           gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/factory/comment.md"
           gh issue edit "$ISSUE" --add-label "factory:needs-info"
