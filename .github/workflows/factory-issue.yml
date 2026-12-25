@@ -229,9 +229,16 @@ jobs:
         run: |
           set -euo pipefail
           d="$RUNNER_TEMP/factory/decision.json"
+          # Questions come only in the rounds before the last one: in the last round the factory decides.
+          sets=$(( MAX_ROUNDS - 1 ))
+          if [ "$ROUND" -lt "$sets" ]; then
+            heading="set ${ROUND} of at most ${sets}"
+          else
+            heading="set ${ROUND} of ${sets}: after your answer, the factory decides and asks no more"
+          fi
           {
             echo "<!-- factory-questions -->"
-            echo "**The factory has questions** (round ${ROUND} of ${MAX_ROUNDS})"
+            echo "**The factory has questions** (${heading})"
             echo
             jq -r '.summary' "$d"
             echo
@@ -239,7 +246,7 @@ jobs:
             echo
             jq -r '.questions | to_entries[] | "\(.key + 1). \(.value)"' "$d"
             echo
-            echo "Answer in a comment on this issue (for example \`1a, 2b\`, or in your own words). The issue author or a maintainer can answer; the answer starts the next round."
+            echo "Answer in a comment on this issue (for example \`1a, 2b\`, or in your own words). The issue author or a maintainer can answer; the factory goes on when the answer is posted."
           } > "$RUNNER_TEMP/factory/comment.md"
           gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/factory/comment.md"
           gh issue edit "$ISSUE" --add-label "factory:needs-info"
