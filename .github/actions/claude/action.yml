@@ -37,6 +37,9 @@ inputs:
   add-dir:
     description: A folder outside the working tree that Claude Code may use
     default: ""
+  progress-file:
+    description: A file that is kept up to date with the progress of the session (for the progress uploader)
+    default: ""
 outputs:
   execution_file:
     description: The session as a JSON array of messages
@@ -81,11 +84,15 @@ runs:
         ALLOWED: ${{ inputs.allowed-tools }}
         DISALLOWED: ${{ inputs.disallowed-tools }}
         ADD_DIR: ${{ inputs.add-dir }}
+        PROGRESS_FILE: ${{ inputs.progress-file }}
       run: |
         set -euo pipefail
         out="$RUNNER_TEMP/claude-execution-output.json"
         echo "execution_file=$out" >> "$GITHUB_OUTPUT"
+        # Claude Code's own tools (Read, Glob, Grep) run outside the sandbox of its commands: they may not read the
+        # environments of other processes in /proc (the runner user can read /proc/<pid>/environ), or its own.
+        deny="Read(//proc/**),Glob(//proc/**),Grep(//proc/**),Read(//dev/fd/**)"
         args=(-p --model "$MODEL" --max-turns "$MAX_TURNS" --output-format stream-json --verbose --allowedTools "$ALLOWED")
-        [ -z "$DISALLOWED" ] || args+=(--disallowedTools "$DISALLOWED")
+        args+=(--disallowedTools "${DISALLOWED:+$DISALLOWED,}$deny")
         [ -z "$ADD_DIR" ] || args+=(--add-dir "$ADD_DIR")
-        printf '%s' "$PROMPT" | claude "${args[@]}" | node "$GITHUB_ACTION_PATH/progress.mjs" "$out"
+        printf '%s' "$PROMPT" | claude "${args[@]}" | node "$GITHUB_ACTION_PATH/progress.mjs" "$out" ${PROGRESS_FILE:+"$PROGRESS_FILE"}

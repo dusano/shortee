@@ -1,15 +1,32 @@
 // Reads the stream-json output of `claude -p` from stdin. Prints one line per tool call and message, as they come
 // (the tool, and the command, file or skill it is for; never the contents of files or the output of commands) and
 // the last message of Claude Code in full, which says what it did or why it stopped. Writes the session as a JSON
-// array to the file given as the argument. Exits 1 when the session ends with an
-// error or without a result.
+// array to the file given as the first argument. Exits 1 when the session ends with an error or without a result.
+//
+// With a second argument, it also keeps a small progress file up to date for the progress uploader: the time, the
+// last step that Claude Code reported (a message like "Starting Step 4.2: ..."), and the last line it printed.
+// Claude Code can write that file too, so it is only ever shown as progress, never trusted.
 import { createInterface } from 'node:readline';
 import { writeFileSync } from 'node:fs';
 
-const [out] = process.argv.slice(2);
+const [out, progressFile] = process.argv.slice(2);
 const started = Date.now();
 const messages = [];
 let result = null;
+const progress = { started_at: new Date(started).toISOString(), updated_at: '', step: '', last: '' };
+const report = (line) => {
+  console.log(line);
+  if (!progressFile) return;
+  progress.last = line.replace(/^\[\d+:\d+\] /, '');
+  const step = progress.last.match(/(?:Starting )?Step [\d.]+[^.]*/);
+  if (progress.last.startsWith('» ') && step) progress.step = step[0].trim();
+  progress.updated_at = new Date().toISOString();
+  try {
+    writeFileSync(progressFile, `${JSON.stringify(progress)}\n`);
+  } catch {
+    // The progress is a report: a failed write changes nothing else.
+  }
+};
 
 const clock = () => {
   const s = Math.round((Date.now() - started) / 1000);
@@ -44,11 +61,11 @@ for await (const line of createInterface({ input: process.stdin })) {
     continue;
   }
   messages.push(m);
-  if (m.type === 'system' && m.subtype === 'init') console.log(`[${clock()}] Claude Code started (${m.model ?? 'model unknown'})`);
+  if (m.type === 'system' && m.subtype === 'init') report(`[${clock()}] Claude Code started (${m.model ?? 'model unknown'})`);
   if (m.type === 'assistant') {
     for (const c of m.message?.content ?? []) {
-      if (c.type === 'tool_use') console.log(`[${clock()}] ${c.name} ${describe(c)}`.trimEnd());
-      if (c.type === 'text' && c.text.trim()) console.log(`[${clock()}] » ${short(c.text)}`);
+      if (c.type === 'tool_use') report(`[${clock()}] ${c.name} ${describe(c)}`.trimEnd());
+      if (c.type === 'text' && c.text.trim()) report(`[${clock()}] » ${short(c.text)}`);
     }
   }
   if (m.type === 'result') result = m;

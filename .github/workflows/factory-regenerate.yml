@@ -7,7 +7,12 @@
 # The regenerated code is not committed (src/ is in .gitignore). It is kept as the artifact
 # `code-<commit>` of the run, named after the commit of the memento, and the record of the regeneration (its
 # plan, the checked requirements and the conformance tests) as the artifact `regeneration-<commit>`. Later steps
-# find the code by that name, so what is deployed is the code that was tested here.
+# find the code by that name, so what is deployed is the code that was tested here. They take it only from a
+# successful run: the job regenerate can upload artifacts while Claude Code runs (the progress), so the artifacts of
+# a failed run are not trusted.
+#
+# The pull request shows the regeneration live: the job regenerate uploads its progress as artifacts `progress-NNN`
+# (.github/actions/progress-uploader), and the job start, next to it, shows them in the section `Regeneration`.
 #
 # It runs only from the workflow factory-issue, for the pull request of an issue with the label `factory`: every
 # step of the factory starts from such an issue. The repository also changes without the factory (pull requests of
@@ -38,11 +43,12 @@ permissions:
   contents: read
 
 jobs:
-  # Runs next to the job regenerate: the status of the issue, and the section `Regeneration` of the pull request, which
-  # links to the log of that job while it runs (the log shows a line per step of Claude Code). The job regenerate cannot
-  # write to the pull request itself: it has no token.
+  # Runs next to the job regenerate: the status of the issue, and the section `Regeneration` of the pull request, live
+  # while the code is regenerated (.github/factory/regeneration-watch.mjs). The job regenerate cannot write to the pull
+  # request itself: it has no token.
   start:
     runs-on: ubuntu-latest
+    timeout-minutes: 140
     permissions:
       issues: write
       pull-requests: write
@@ -57,21 +63,10 @@ jobs:
         env:
           ISSUE: ${{ inputs.issue }}
         run: node .github/factory/status.mjs "$ISSUE" 5 started "the code is being regenerated"
-      - name: Show the regeneration in the pull request
+      - name: Show the regeneration live in the pull request
         env:
           PR: ${{ inputs.pr }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          # The address of the log of the job regenerate, once it has started (it waits for a runner too).
-          url=""
-          for _ in $(seq 1 30); do
-            url="$(gh api "repos/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs" \
-              --jq '[.jobs[] | select((.name | test("(^|/ )regenerate$")) and .status == "in_progress")][0].html_url // empty' || true)"
-            [ -z "$url" ] || break
-            sleep 5
-          done
-          printf '> ⏳ **The code is being regenerated.** [Follow the progress](%s): the log shows each step of Claude Code as it goes.\n' \
-            "${url:-$RUN_URL}" | node .github/factory/pr-section.mjs "$PR" regeneration Regeneration
+        run: node .github/factory/regeneration-watch.mjs "$PR"
 
   # Claude Code runs commands here (it installs packages and runs tests), so this job only reads the repository and
   # has no credentials for it. The checks after Claude Code use the factory's own copy of the test scripts.
@@ -100,11 +95,20 @@ jobs:
           cp memento/test_scripts/*.sh "$RUNNER_TEMP/test_scripts/"
           cp .github/factory/regeneration-summary.mjs "$RUNNER_TEMP/"
 
+      # Uploads the progress as artifacts progress-NNN while Claude Code runs, for the job start to show.
+      - name: Upload the progress
+        uses: ./.github/actions/progress-uploader
+        with:
+          files: |
+            ${{ runner.temp }}/claude-progress.json
+            ${{ github.workspace }}/memento/.rs-toolkit/regeneration-plan.md
+
       - name: Regenerate with Claude Code
         id: claude
         uses: ./.github/actions/claude
         with:
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          progress-file: ${{ runner.temp }}/claude-progress.json
           prompt: |
             You are the regeneration step of a regenerative software factory, running in CI. There is no user to
             answer questions: never ask one.
