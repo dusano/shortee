@@ -1,0 +1,63 @@
+# Step ⑦ of the factory: production. A factory run ends with ⑦ waiting for its pull request to be merged; merging is
+# the approval, after the review of the memento and the preview. This workflow marks the merge in the status of the
+# issue. (Deploying to production is not here yet.)
+#
+# A merge is a push to the main branch by whoever merged, so it starts this workflow. (The event pull_request is not
+# used: for the pull requests of the factory, which the workflow token opens, GitHub asks for an approval first.)
+# A pull request closed without merging is not seen here; shortee-reset marks the ones it closes.
+name: factory-production
+run-name: "factory: production of ${{ github.sha }}"
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+
+jobs:
+  production:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Find the merged pull request of the factory
+        id: pr
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # The pull request whose merge made this commit, if it is one of the factory (a branch factory/…).
+          pr="$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA/pulls" | jq -c --arg c "$GITHUB_SHA" \
+            '[.[] | select(.merged_at != null and .merge_commit_sha == $c and (.head.ref | startswith("factory/")))][0] // empty')"
+          if [ -z "$pr" ]; then
+            echo "Commit ${GITHUB_SHA:0:7} is not the merge of a factory pull request: nothing to mark."
+            exit 0
+          fi
+          number="$(jq -r .number <<<"$pr")"
+          # The factory writes the issue of the run into the pull request.
+          issue="$(jq -r '.body // ""' <<<"$pr" | sed -n 's/.*<!-- factory-issue: \([0-9]*\) -->.*/\1/p' | head -1)"
+          echo "Pull request #$number (issue #${issue:-?}), merged by @$(jq -r '.merged_by.login // "someone"' <<<"$pr")."
+          {
+            echo "number=$number"
+            echo "issue=$issue"
+            echo "by=$(jq -r '.merged_by.login // "someone"' <<<"$pr")"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.pr.outputs.issue != ''
+        with:
+          sparse-checkout: .github/factory
+          persist-credentials: false
+
+      - name: Status
+        if: steps.pr.outputs.issue != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ steps.pr.outputs.issue }}
+          PR: ${{ steps.pr.outputs.number }}
+          BY: ${{ steps.pr.outputs.by }}
+        run: |
+          node .github/factory/status.mjs --if-exists "$ISSUE" 7 success \
+            "pull request #$PR merged by $BY as \`${GITHUB_SHA:0:7}\`"

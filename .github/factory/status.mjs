@@ -4,19 +4,25 @@
 // (① triage, ② memento change, ③ memento check, ④ memento review, ⑤ regeneration, ⑥ preview, ⑦ production).
 // Each call edits that comment, which notifies nobody. A new comment, which notifies everyone who follows the
 // issue, is posted only when the run ends: when a step fails, or with --final, which the step that ends a
-// successful run passes (with success, or skipped when the step has nothing to do, like a preview without a host). (Questions and hand-overs to a developer are comments of their own.)
+// successful run passes (with success, skipped when the step has nothing to do, or waiting, like ⑦ production, which
+// waits for the pull request to be merged). (Questions and hand-overs to a developer are comments of their own.)
+//
+// With --if-exists, an issue with no status comment is left alone (for steps after the run, such as a merge of the
+// pull request, which also come for pull requests of older runs).
 //
 // Both comments also serve as the notification email, for a developer who knows the repository but not this issue.
 // GitHub writes the email from the comment as it is a moment after it was created, so each comment is complete when
 // created: the status comment starts with the context of the issue (its title, author and description) above the
 // list of steps, and the final comment gives the outcome of every step that ran.
 //
-// Usage: node status.mjs [--final] <number> <step 1-7> <started|success|failure|skipped|waiting|escalated> [note]
+// Usage: node status.mjs [--final] [--if-exists] <number> <step 1-7> <started|success|failure|skipped|waiting|escalated> [note]
 // Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_RUN_ID.
 
 const args = process.argv.slice(2);
-const final = args[0] === '--final';
-if (final) args.shift();
+const flags = new Set();
+while (args[0]?.startsWith('--')) flags.add(args.shift());
+const final = flags.has('--final');
+const ifExists = flags.has('--if-exists');
 const [number, stepArg, state, note = ''] = args;
 const step = Number(stepArg);
 const STEPS = ['triage', 'memento change', 'memento check', 'memento review', 'regeneration', 'preview', 'production'];
@@ -25,7 +31,7 @@ const ICONS = { pending: '⚪', started: '🟡', success: '🟢', failure: '🔴
 const MARKER = '<!-- factory-status -->';
 
 if (!number || !(step >= 1 && step <= STEPS.length) || !(state in ICONS) || state === 'pending') {
-  console.error('usage: status.mjs [--final] <number> <step 1-7> <started|success|failure|skipped|waiting|escalated> [note]');
+  console.error('usage: status.mjs [--final] [--if-exists] <number> <step 1-7> <started|success|failure|skipped|waiting|escalated> [note]');
   process.exit(2);
 }
 
@@ -108,6 +114,10 @@ function endEmail(item, steps) {
 
 try {
   const existing = await findStatusComment();
+  if (!existing && ifExists) {
+    console.log(`#${number} has no status of the factory: ${MARKS[step - 1]} ${STEPS[step - 1]} is not written.`);
+    process.exit(0);
+  }
   const fresh = STEPS.map(() => ({ state: 'pending', note: '', run: '' }));
   // A new triage starts a new run: the later steps go back to pending.
   let steps = existing ? readState(existing.body) ?? fresh : fresh;
@@ -125,7 +135,7 @@ try {
   }
 
   // The run ends: one comment, so that whoever follows the issue hears of it once.
-  if (state === 'failure' || (final && (state === 'success' || state === 'skipped'))) {
+  if (state === 'failure' || (final && ['success', 'skipped', 'waiting'].includes(state))) {
     await api(`/issues/${number}/comments`, { method: 'POST', body: JSON.stringify({ body: endEmail(item, steps) }) });
   }
   console.log(`#${number}: ${MARKS[step - 1]} ${STEPS[step - 1]} ${state}${note ? ` (${note})` : ''}`);

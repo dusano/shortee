@@ -136,8 +136,12 @@ jobs:
           set -uo pipefail
           note="Closed by shortee-reset, which reset Shortee to the baseline \`$BASELINE\`."
           prs="" issues=""
-          for pr in $(gh pr list --state open --limit 200 --json number,headRefName --jq '.[] | select(.headRefName | startswith("factory/")) | .number'); do
-            gh pr close "$pr" --comment "$note" > /dev/null && prs="$prs #$pr" || echo "::warning::Cannot close the pull request #$pr."
+          for line in $(gh pr list --state open --limit 200 --json number,headRefName,body \
+                        --jq '.[] | select(.headRefName | startswith("factory/")) | "\(.number),\((.body // "") | capture("<!-- factory-issue: (?<n>[0-9]+) -->").n // "")"'); do
+            pr="${line%,*}" issue="${line#*,}"
+            gh pr close "$pr" --comment "$note" > /dev/null && prs="$prs #$pr" || { echo "::warning::Cannot close the pull request #$pr."; continue; }
+            # ⑦ of its run waited for the merge, which will not come.
+            [ -n "$issue" ] && node .github/factory/status.mjs --if-exists "$issue" 7 skipped "pull request #$pr was closed without merging (shortee-reset)"
           done
           for issue in $(for label in factory factory:needs-info factory:needs-developer; do
                            gh issue list --state open --label "$label" --limit 200 --json number --jq '.[].number'
