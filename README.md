@@ -147,9 +147,9 @@ gh workflow run shortee-reset -R <owner>/<repo>                                 
 | [`memento/tests`](memento/tests) | The test scenarios of each functionality. |
 | [`memento/test_scripts`](memento/test_scripts) | The scripts that run the unit and conformance tests. |
 | [`memento/config.yaml`](memento/config.yaml) | The config of the regeneration; the code goes to `src/`, which is not committed. |
-| [`.github/workflows`](.github/workflows) | The factory (`factory-*.yml`) and `shortee-reset`. |
+| [`.github/workflows`](.github/workflows) | The factory (`factory-*.yml`, with `factory-cache`, which keeps the cache of the sandbox tools) and `shortee-reset`. |
 | [`.github/factory`](.github/factory) | The prompts of Claude Code and the scripts of the factory. |
-| [`.github/actions`](.github/actions) | Claude Code without a GitHub token, the setup of the tools, the Daytona preview host and the Railway production host. |
+| [`.github/actions`](.github/actions) | Claude Code without a GitHub token and the sandbox of its commands, the setup of the tools, the Daytona preview host and the Railway production host. |
 | [`deploy/Dockerfile`](deploy/Dockerfile) | Builds the image of the code. |
 | [`docs`](docs) | Setting up Daytona and Railway, and resetting after a demo. |
 

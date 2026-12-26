@@ -1,0 +1,29 @@
+# Saves the cache of the sandbox tools (.github/actions/sandbox-tools) for the factory's Claude Code jobs.
+#
+# The factory starts from issues and comments, and GitHub does not let those events write the cache, only read it.
+# This workflow writes it on the main branch, where every factory run can read it: after a change to the action, every
+# week (a new runner image needs the tools again), and by hand.
+name: factory-cache
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - .github/actions/sandbox-tools/**
+      - .github/workflows/factory-cache.yml
+  schedule:
+    - cron: "17 4 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sandbox-tools:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - uses: ./.github/actions/sandbox-tools
