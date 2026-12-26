@@ -1,31 +1,156 @@
 # shortee
 
-Shortee is a URL shortener demo app. This repository has its memento: the `***plain` specs in the folder [`memento`](memento).
+Shortee is a URL shortener demo app, built by a **regenerative software factory**. Its source of truth is not code
+but the **memento**: the `***plain` specs in [`memento/`](memento). Code is never written or committed by hand. On
+each change, the factory changes the memento, then regenerates the code from it, tests the code, and builds an image
+of it.
 
-- [`memento/shortee.plain`](memento/shortee.plain): the top module, with the functions of the app.
-- [`memento/app-shell.plain`](memento/app-shell.plain): the page layout.
-- [`memento/template/shortee-stack.plain`](memento/template/shortee-stack.plain): the tech stack (Express 5, TypeScript, Node.js 22, pnpm, Tailwind CSS, Vitest).
-- [`memento/tests`](memento/tests): the test scenarios.
-- [`memento/test_scripts`](memento/test_scripts): the scripts that run the tests.
+The factory runs as GitHub Actions, with [Claude Code](https://claude.com/claude-code) and
+[rs-toolkit](https://github.com/plainlang/rs-toolkit). Fork the repository, add one secret, and you have your own.
 
-## Regeneration
+## How a change happens
 
-The regenerative software factory regenerates the code from the memento.
+1. **Open an issue** that says what the app should do differently, for example
+   *"Show the number of short URLs created on the home page"*.
+2. **Add the label `factory`.** Only users who can write to the repository can add it.
+3. **Follow the run on the issue.** The factory's first comment on the issue is the run's status. It edits that
+   comment at each step (🟡 running, 🟢 done, ⏸️ waiting, ⚫ skipped, 🔴 failed), and links to the run.
+   - If the request leaves a rule open, the factory **asks questions** in a comment. Answer in a comment
+     (for example `1a, 2b`, or in your own words), and it continues.
+   - If the request needs a developer (architecture, security, too big), it **hands the issue over** with the
+     label `factory:needs-developer`, and says why.
+4. **Review the pull request.** It has the memento change, the details the factory decided, the notes of its review,
+   the regeneration with its test results, and a **Preview** section: try the app online, or run its image locally.
+5. **Merge the pull request** to approve it. Merging is the signal for production (step ⑦).
 
-- To change the memento from an issue: add the label `factory` to the issue. The factory opens a pull request with the memento change and regenerates the code. Its first comment on the issue is the status of the run (① memento change, ② regeneration, ③ preview, ④ production), which it edits at each step; a short comment marks the end of each step.
-- [`regenerate.yaml`](regenerate.yaml) is the config file of the regeneration. It has no key `output`, so the regenerated code is not pushed to this repository.
+You get two emails per run: one when the status comment is created, and one when the run ends (or fails).
 
-## Deployment
+## The steps
 
-The workflow [`deploy`](.github/workflows/deploy.yml) deploys the regenerated code to Cloud Run (project `plain-batch-renderer`, region `europe-west3`). It builds the code of a regeneration one time with [`deploy/Dockerfile`](deploy/Dockerfile) and pushes the image. There are two places:
+| Step | What happens | Workflow |
+|---|---|---|
+| ① triage | Claude Code reads the issue and the memento, and decides: implement, ask questions (at most 3 rounds), or hand over to a developer. | [`factory-issue`](.github/workflows/factory-issue.yml) |
+| ② memento change | Claude Code changes the memento with the rs-toolkit skills. | `factory-issue` |
+| ③ memento check | A script checks that only the definitions, functional specs, tests and their resources changed. | `factory-issue` |
+| ④ memento review | A second Claude Code session reviews the change: is it dangerous, unwanted or wrong? When it approves, the factory opens the pull request on the branch `factory/issue-<number>`. | `factory-issue` |
+| ⑤ regeneration | Claude Code regenerates the code with the rs-toolkit regeneration engine. The factory runs the unit and conformance tests itself, and keeps the tested code as the artifact `code-<commit>`. | [`factory-regenerate`](.github/workflows/factory-regenerate.yml) |
+| ⑥ preview | The tested code is built into an image for `linux/amd64` and `linux/arm64` and pushed to the GitHub Container Registry, then run on the preview host, if there is one. | [`factory-preview`](.github/workflows/factory-preview.yml) |
+| ⑦ production | Waits for the merge. After it, the merged image goes to production. | [`factory-production`](.github/workflows/factory-production.yml) |
 
-- **The preview of a pull request.** After each successful regeneration of the head commit of an open pull request, the code runs at an address of its own. It is separate from the previews of other pull requests and from the production. The next deploy after the close of a pull request removes its preview.
-- **The production** (the service `shortee`). After the merge of a pull request, the image of its last successful regeneration goes to production: the same code as in the preview, with no new regeneration. If the head commit of the pull request has no successful regeneration, the production is not changed.
+Every step starts from an issue with the label `factory`. Pull requests of developers and changes to the factory
+itself are not regenerated.
 
-The workflow tells the factory (`POST /deployed` of the regeneration service) when a deploy starts and ends. The factory writes it, as the GitHub App: to the status of the run and to the text of a factory pull request, or as a comment on a different pull request. The workflow writes no comment itself.
+## Images, previews and production
 
-The workflow runs by itself, always with the workflow file of the main branch. It can also be run by hand: on the main branch for the production, on the branch of an open pull request for its preview.
+Step ⑥ builds the image of the code with [`deploy/Dockerfile`](deploy/Dockerfile) and pushes it to
+`ghcr.io/<owner>/<repo>` with two tags:
 
-- The job runs in the environment `deploy`. Its variables name the sign-in provider, the deployer account and the image repository.
-- The two services (`shortee` and `shortee-preview`), their settings and the deployer account are in `Codeplain-ai/plain-renderer-infra` (`apps.json`, module `factory_app`). A deploy changes only the image, `APP_BASE_URL` and, for a preview, the tag of the pull request.
-- The app keeps its data in memory, so a deploy or a restart loses it. The production and each preview run at most one instance.
+- `code-<hash>`: the hash of the code, so each version of the code is built once;
+- `pr-<number>`: the latest image of a pull request.
+
+Run any of them locally, then open http://localhost:8080 (Ctrl+C stops it):
+
+```sh
+docker run --rm --init -p 8080:8080 -e PORT=8080 -e APP_BASE_URL=http://localhost:8080 ghcr.io/<owner>/<repo>:pr-<number>
+```
+
+The pull request's **Preview** section gives this line with its own image.
+
+The app reads two environment variables: `PORT`, the port it listens on, and `APP_BASE_URL`, its public address,
+which starts each short URL. It keeps its short URLs in memory, so a restart loses them, and it must run as one
+instance.
+
+**Preview.** Without a preview host, the pull request says how to run its image locally. With
+[Daytona](docs/deploy-daytona.md) as the preview host, each pull request also gets an address of its own.
+
+**Production.** After a merge, `factory-production` takes the image the pull request was previewed with, by digest,
+and checks that it was regenerated from the memento that is now on main. No production host is supported yet, so the
+factory marks ⑦ ⚫ and comments on the issue what to deploy: the image by digest, its settings, and a `docker run`
+line. If the image does not match main (for example, another pull request was merged in between), ⑦ is 🔴 and no
+image is offered.
+
+## Set it up in your fork
+
+1. **Fork** the repository.
+2. **Allow pull requests from Actions:** Settings → Actions → General → Workflow permissions →
+   *Allow GitHub Actions to create and approve pull requests*.
+3. **Add the Anthropic API key**, which Claude Code uses:
+
+   ```sh
+   gh secret set ANTHROPIC_API_KEY
+   ```
+
+4. **Create the label `factory`:**
+
+   ```sh
+   gh label create factory --description "The factory works on this issue."
+   ```
+
+   The factory creates `factory:needs-info` and `factory:needs-developer` itself.
+5. **Open an issue and add the label `factory`.** The first run creates the image package in the GitHub Container
+   Registry. A package of a public repository is usually public. If yours is not, and you want a preview host (which
+   pulls the image without a login), make it public: your profile → **Packages** → the package → **Package settings**
+   → **Change visibility** → **Public**.
+
+Optional settings:
+
+| Setting | Kind | What it does |
+|---|---|---|
+| `FACTORY_MODEL` | variable | The model of Claude Code; `claude-opus-5-6` if not set. |
+| `PREVIEW_HOST` | variable | `daytona` for online previews; see [docs/deploy-daytona.md](docs/deploy-daytona.md). |
+| `DAYTONA_API_KEY` | secret | The Daytona API key, for `PREVIEW_HOST=daytona`. |
+| `PREVIEW_PLATFORMS` | variable | The platforms of the image; `amd64,arm64` if not set. `amd64` alone halves the build. |
+| `PRODUCTION_HOST` | variable | Leave it unset: no production host is supported yet. |
+
+[`factory.yaml`](factory.yaml) names the top module and the versions of Node.js, pnpm, rs-toolkit and Claude Code
+that the factory runs with.
+
+## Reset after a demo
+
+[`shortee-reset`](.github/workflows/shortee-reset.yml) brings the repository back to a saved baseline: it restores
+`memento/`, closes the factory's issues and pull requests, deletes their branches, and removes the previews. See
+[docs/shortee-reset.md](docs/shortee-reset.md).
+
+```sh
+gh workflow run shortee-reset -f action=mark-baseline -f confirm=shortee   # once, to mark the baseline
+gh workflow run shortee-reset                                              # after each demo
+```
+
+## Security
+
+- **Who can start it:** only users who can write to the repository can add the label `factory`. Only the comments
+  of the issue author and of maintainers reach Claude Code.
+- **What Claude Code can do:** the jobs that run Claude Code have no GitHub token and can only read the repository.
+  The API key is kept out of the commands it runs, which run in a sandbox. Separate jobs check what it wrote (a valid
+  decision, a memento change that passes the check) before writing it to the issue or the repository.
+- **What runs the code:** the jobs that hold the preview host's key run none of the regenerated code; the app runs only
+  inside the preview.
+- **What is deployed:** the tested code. The factory checks the code's hash before building the image, and production
+  gets the previewed image by digest, only if it matches the memento on main.
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| [`memento/shortee.plain`](memento/shortee.plain) | The top module: the functions of the app. |
+| [`memento/app-shell.plain`](memento/app-shell.plain) | The page layout. |
+| [`memento/template/shortee-stack.plain`](memento/template/shortee-stack.plain) | The tech stack: Express 5, TypeScript, Node.js 22, pnpm, Tailwind CSS, Vitest. |
+| [`memento/tests`](memento/tests) | The test scenarios of each functionality. |
+| [`memento/test_scripts`](memento/test_scripts) | The scripts that run the unit and conformance tests. |
+| [`memento/config.yaml`](memento/config.yaml) | The config of the regeneration; the code goes to `src/`, which is not committed. |
+| [`.github/workflows`](.github/workflows) | The factory (`factory-*.yml`) and `shortee-reset`. |
+| [`.github/factory`](.github/factory) | The prompts of Claude Code and the scripts of the factory. |
+| [`.github/actions`](.github/actions) | Claude Code without a GitHub token, the setup of the tools, and the Daytona preview host. |
+| [`deploy/Dockerfile`](deploy/Dockerfile) | Builds the image of the code. |
+| [`docs`](docs) | Setting up Daytona, and resetting after a demo. |
+
+## Work on the memento locally
+
+Open the repository in Claude Code with rs-toolkit installed (`npx @plainlang/rs-toolkit install`). The skills
+change the memento (`add-feature`) and regenerate the code into `src/` (`regenerate`). Then run it:
+
+```sh
+cd src && pnpm install && pnpm build && PORT=3000 APP_BASE_URL=http://localhost:3000 node dist/server.js
+```
+
+Or take the tested code of a run: download its artifact `code-<commit>` into `src/`.

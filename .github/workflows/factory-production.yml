@@ -1,6 +1,12 @@
 # Step ⑦ of the factory: production. A factory run ends with ⑦ waiting for its pull request to be merged; merging is
-# the approval, after the review of the memento and the preview. This workflow marks the merge in the status of the
-# issue. (Deploying to production is not here yet.)
+# the approval, after the review of the memento and the preview. This workflow takes the image that ⑥ previewed for
+# the pull request and, with no production host set up (the repository variable PRODUCTION_HOST), tells the issue
+# what to deploy: the image, by digest, and how to run it.
+#
+# The image is the one the pull request was previewed with, by digest: production runs exactly the code that was
+# reviewed. It is the code of main only if it was regenerated from the memento that is now on main: the image's label
+# org.opencontainers.image.revision is the commit of the memento it was regenerated from, which must be the last commit
+# of the pull request, and main's memento must be that commit's (another merge in between would change it).
 #
 # A merge is a push to the main branch by whoever merged, so it starts this workflow. (The event pull_request is not
 # used: for the pull requests of the factory, which the workflow token opens, GitHub asks for an approval first.)
@@ -11,6 +17,11 @@ run-name: "factory: production of ${{ github.sha }}"
 on:
   push:
     branches: [main]
+
+# One at a time, in the order of the merges.
+concurrency:
+  group: factory-production
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -32,7 +43,7 @@ jobs:
           pr="$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA/pulls" | jq -c --arg c "$GITHUB_SHA" \
             '[.[] | select(.merged_at != null and .merge_commit_sha == $c and (.head.ref | startswith("factory/")))][0] // empty')"
           if [ -z "$pr" ]; then
-            echo "Commit ${GITHUB_SHA:0:7} is not the merge of a factory pull request: nothing to mark."
+            echo "Commit ${GITHUB_SHA:0:7} is not the merge of a factory pull request: nothing to deploy."
             exit 0
           fi
           number="$(jq -r .number <<<"$pr")"
@@ -45,21 +56,85 @@ jobs:
             echo "number=$number"
             echo "issue=$issue"
             echo "by=$by"
+            echo "head=$(jq -r .head.sha <<<"$pr")"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Find the image of the pull request
+        id: image
+        if: steps.pr.outputs.number != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ steps.pr.outputs.number }}
+          HEAD: ${{ steps.pr.outputs.head }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/$(tr "[:upper:]" "[:lower:]" <<<"$GH_REPO")"
+          fail() { echo "::error::$1"; echo "problem=$1" >> "$GITHUB_OUTPUT"; exit 0; }
+          # The tag pr-<number> is the last image previewed for the pull request; it is taken by digest.
+          raw="$(docker buildx imagetools inspect --raw "$image:pr-$PR" 2>/dev/null)" \
+            || fail "pull request #$PR has no image \`$image:pr-$PR\`"
+          digest="sha256:$(printf '%s' "$raw" | sha256sum | cut -d' ' -f1)"
+          platforms="$(jq -r '[.manifests[]?.platform | select(.os != "unknown") | "\(.os)/\(.architecture)"] | join(", ")' <<<"$raw")"
+          revision="$(docker buildx imagetools inspect "$image@$digest" --format '{{json .Image}}' \
+            | jq -r '(if has("linux/amd64") then .["linux/amd64"] else . end).config.Labels["org.opencontainers.image.revision"] // empty')"
+          echo "Image $image@$digest ($platforms), regenerated from the memento at ${revision:-?}."
+          [ "$revision" = "$HEAD" ] \
+            || fail "the image of pull request #$PR was regenerated from \`${revision:0:7}\`, not from its last commit \`${HEAD:0:7}\`"
+          memento() { gh api "repos/$GH_REPO/contents/?ref=$1" --jq '.[] | select(.path == "memento") | .sha'; }
+          [ "$(memento "$GITHUB_SHA")" = "$(memento "$HEAD")" ] \
+            || fail "the memento on main at \`${GITHUB_SHA:0:7}\` is not the one the image of pull request #$PR was regenerated from"
+          {
+            echo "ref=$image@$digest"
+            echo "platforms=$platforms"
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.pr.outputs.issue != ''
+        if: steps.pr.outputs.number != ''
         with:
           sparse-checkout: .github/factory
           persist-credentials: false
 
       - name: Status
-        if: steps.pr.outputs.issue != ''
+        if: steps.pr.outputs.number != ''
         env:
           GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           ISSUE: ${{ steps.pr.outputs.issue }}
           PR: ${{ steps.pr.outputs.number }}
           BY: ${{ steps.pr.outputs.by }}
+          HOST: ${{ vars.PRODUCTION_HOST }}
+          REF: ${{ steps.image.outputs.ref }}
+          PLATFORMS: ${{ steps.image.outputs.platforms }}
+          PROBLEM: ${{ steps.image.outputs.problem }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          node .github/factory/status.mjs --if-exists "$ISSUE" 7 success \
-            "pull request #$PR merged by $BY as \`${GITHUB_SHA:0:7}\`"
+          set -uo pipefail
+          merged="pull request #$PR merged by $BY as \`${GITHUB_SHA:0:7}\`"
+          # The status is on the issue of the run; a pull request with no issue gets the comment itself.
+          target="${ISSUE:-$PR}"
+          if [ -n "$HOST" ]; then
+            echo "::error::Unknown production host '$HOST' (the repository variable PRODUCTION_HOST). None is supported yet."
+            node .github/factory/status.mjs --if-exists "$target" 7 failure "$merged; not deployed: unknown production host '$HOST'"
+            exit 1
+          fi
+          if [ -z "$REF" ]; then
+            node .github/factory/status.mjs --if-exists "$target" 7 failure "$merged; no image to deploy: $PROBLEM"
+            exit 0
+          fi
+          node .github/factory/status.mjs --if-exists "$target" 7 skipped \
+            "$merged; not deployed: no production host is set up (the comment below says what to deploy)"
+          # A comment of its own, so that whoever follows the issue hears of it.
+          gh issue comment "$target" --body-file - <<EOF
+          ⚫ **Not deployed: no production host is set up.** Pull request #$PR is merged into main as \`${GITHUB_SHA:0:7}\`; to put it in production, deploy this image yourself:
+
+          - **Image:** \`$REF\` (public, for $PLATFORMS). It is the image the pull request was previewed with, regenerated from the memento that is now on main.
+          - **Settings:** the app listens on the port in \`PORT\`, and \`APP_BASE_URL\` is its public address (for the short URLs it gives).
+          - **One instance, always running:** the app keeps its data in memory, so a restart or a second instance loses it.
+
+          \`\`\`sh
+          docker run -d --restart unless-stopped --init -p 8080:8080 -e PORT=8080 -e APP_BASE_URL=https://example.com $REF
+          \`\`\`
+
+          <sub>[The run]($RUN_URL)</sub>
+          EOF
