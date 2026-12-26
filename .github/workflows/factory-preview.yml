@@ -20,7 +20,8 @@
 # credentials: each saves its image as an OCI archive artifact. Another job, which runs none of that code, pushes them
 # and joins them into one tag for both platforms.
 #
-# It runs only from the workflow factory-issue, after a successful regeneration.
+# It runs only from the workflow factory-issue, after a successful regeneration. (And from shortee-reset, for the
+# image of the baseline of production: with no pull request and no issue, it only builds and pushes the image.)
 name: factory-preview
 
 on:
@@ -39,13 +40,17 @@ on:
         type: string
         required: true
       pr:
-        description: Pull request of the code
+        description: Pull request of the code (none for shortee-reset)
         type: string
-        required: true
+        default: ""
       issue:
-        description: Issue of the run, which shows its status
+        description: Issue of the run, which shows its status (none for shortee-reset)
         type: string
-        required: true
+        default: ""
+    outputs:
+      image:
+        description: The image, by digest (image@sha256:…)
+        value: ${{ jobs.push.outputs.image }}@${{ jobs.push.outputs.digest }}
     secrets:
       DAYTONA_API_KEY:
         description: For the preview host daytona
@@ -64,6 +69,7 @@ jobs:
         with:
           sparse-checkout: .github/factory
       - name: Status
+        if: inputs.issue != ''
         env:
           GH_TOKEN: ${{ github.token }}
           ISSUE: ${{ inputs.issue }}
@@ -189,12 +195,14 @@ jobs:
             retry skopeo copy --quiet "oci-archive:$archive" "docker://$image:code-$HASH-$arch"
             sources+=("$image:code-$HASH-$arch")
           done
-          retry docker buildx imagetools create --tag "$image:code-$HASH" --tag "$image:pr-$PR" "${sources[@]}"
+          tags=(--tag "$image:code-$HASH")
+          [ -z "$PR" ] || tags+=(--tag "$image:pr-$PR")
+          retry docker buildx imagetools create "${tags[@]}" "${sources[@]}"
           digest="sha256:$(docker buildx imagetools inspect --raw "$image:code-$HASH" | sha256sum | cut -d' ' -f1)"
           docker buildx imagetools inspect "$image:code-$HASH" | grep -E 'Platform:' || true
           skopeo logout ghcr.io || true
           docker logout ghcr.io
-          echo "Pushed $image:code-$HASH and $image:pr-$PR ($digest) for $(jq -r 'join(", ")' <<<"$PLATFORMS")"
+          echo "Pushed $image:code-$HASH${PR:+ and $image:pr-$PR} ($digest) for $(jq -r 'join(", ")' <<<"$PLATFORMS")"
           {
             echo "image=$image"
             echo "digest=$digest"
@@ -206,7 +214,7 @@ jobs:
   # Runs the image on the preview host, if there is one. Only this job has the host's secret; it runs none of the code.
   deploy:
     needs: [build, push]
-    if: vars.PREVIEW_HOST != ''
+    if: vars.PREVIEW_HOST != '' && inputs.pr != ''
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -239,7 +247,7 @@ jobs:
 
   report:
     needs: [start, build, push, deploy]
-    if: always()
+    if: always() && inputs.pr != ''
     runs-on: ubuntu-latest
     permissions:
       issues: write

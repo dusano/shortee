@@ -1,0 +1,51 @@
+# The production host Railway (https://railway.com): points a Railway service at an image and deploys it, then waits
+# until the deployment is live and the app answers at its address. Set up in docs/deploy-railway.md.
+#
+# - The service is made once, by hand, in a Railway project (with its region, variables and domain); this action only
+#   changes the image of the service and deploys it. Railway pulls the image from the registry, so the package must be
+#   public.
+# - A project token is limited to one environment of one project. The service is found by name in that project.
+# - Railway makes the new deployment active only once it runs, then removes the old one; the app's data in memory is
+#   lost with it.
+#
+# With mode `current` (for shortee-reset, which marks the baseline), it only gives the image the service runs.
+name: Deploy to Railway
+description: Deploys an image to a Railway service and gives its address
+inputs:
+  mode:
+    description: deploy (the image), or current (only give the image the service runs)
+    default: deploy
+  token:
+    description: Railway project token (of the environment to deploy to)
+    required: true
+  image:
+    description: The image to deploy, by digest (image@sha256:…) or with a tag
+    required: false # for current
+  service:
+    description: The name of the Railway service (empty when the project has only one)
+    required: false
+  url:
+    description: The address of the app (empty for the service's first custom domain, else its Railway domain)
+    required: false
+outputs:
+  url:
+    description: The address of the app
+    value: ${{ steps.deploy.outputs.url }}
+  deployment:
+    description: The id of the Railway deployment
+    value: ${{ steps.deploy.outputs.deployment }}
+  image:
+    description: The image the service runs (current)
+    value: ${{ steps.deploy.outputs.image }}
+runs:
+  using: composite
+  steps:
+    - id: deploy
+      shell: bash
+      env:
+        MODE: ${{ inputs.mode }}
+        RAILWAY_TOKEN: ${{ inputs.token }}
+        IMAGE: ${{ inputs.image }}
+        SERVICE: ${{ inputs.service }}
+        URL: ${{ inputs.url }}
+      run: bash "$GITHUB_ACTION_PATH/deploy.sh"

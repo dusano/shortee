@@ -64,10 +64,13 @@ instance.
 [Daytona](docs/deploy-daytona.md) as the preview host, each pull request also gets an address of its own.
 
 **Production.** After a merge, `factory-production` takes the image the pull request was previewed with, by digest,
-and checks that it was regenerated from the memento that is now on main. No production host is supported yet, so the
-factory marks ⑦ ⚫ and comments on the issue what to deploy: the image by digest, its settings, and a `docker run`
-line. If the image does not match main (for example, another pull request was merged in between), ⑦ is 🔴 and no
-image is offered.
+and checks that it was regenerated from the memento that is now on main. If it does not match (for example, another
+pull request was merged in between), ⑦ is 🔴 and nothing is deployed.
+
+- With [Railway](docs/deploy-railway.md) as the production host, it deploys the image there, and ⑦ is 🟢 with the
+  address once the app answers.
+- Without a production host, ⑦ is ⚫ and the factory comments on the issue what to deploy yourself: the image by
+  digest, its settings, and a `docker run` line.
 
 ## Set it up in your fork
 
@@ -77,13 +80,16 @@ image is offered.
 3. **Add the Anthropic API key**, which Claude Code uses:
 
    ```sh
-   gh secret set ANTHROPIC_API_KEY
+   gh secret set ANTHROPIC_API_KEY -R <owner>/<repo>
    ```
+
+   `-R` names your repository. Without it, `gh` picks one from the folder you are in, and in a clone of a fork that
+   can be the original repository. Each `gh` command here has it.
 
 4. **Create the label `factory`:**
 
    ```sh
-   gh label create factory --description "The factory works on this issue."
+   gh label create factory -R <owner>/<repo> --description "The factory works on this issue."
    ```
 
    The factory creates `factory:needs-info` and `factory:needs-developer` itself.
@@ -100,7 +106,9 @@ Optional settings:
 | `PREVIEW_HOST` | variable | `daytona` for online previews; see [docs/deploy-daytona.md](docs/deploy-daytona.md). |
 | `DAYTONA_API_KEY` | secret | The Daytona API key, for `PREVIEW_HOST=daytona`. |
 | `PREVIEW_PLATFORMS` | variable | The platforms of the image; `amd64,arm64` if not set. `amd64` alone halves the build. |
-| `PRODUCTION_HOST` | variable | Leave it unset: no production host is supported yet. |
+| `PRODUCTION_HOST` | variable | `railway` to deploy each merge; see [docs/deploy-railway.md](docs/deploy-railway.md). |
+| `RAILWAY_TOKEN` | secret | The Railway project token, for `PRODUCTION_HOST=railway`. |
+| `PRODUCTION_URL` | variable | The address of production, for example `https://shortee.io`; the service's domain if not set. |
 
 [`factory.yaml`](factory.yaml) names the top module and the versions of Node.js, pnpm, rs-toolkit and Claude Code
 that the factory runs with.
@@ -108,12 +116,13 @@ that the factory runs with.
 ## Reset after a demo
 
 [`shortee-reset`](.github/workflows/shortee-reset.yml) brings the repository back to a saved baseline: it restores
-`memento/`, closes the factory's issues and pull requests, deletes their branches, and removes the previews. See
+`memento/`, closes the factory's issues and pull requests, deletes their branches, removes the previews, and deploys
+the baseline's image to production. See
 [docs/shortee-reset.md](docs/shortee-reset.md).
 
 ```sh
-gh workflow run shortee-reset -f action=mark-baseline -f confirm=shortee   # once, to mark the baseline
-gh workflow run shortee-reset                                              # after each demo
+gh workflow run shortee-reset -R <owner>/<repo> -f action=mark-baseline -f confirm=shortee   # once, to mark the baseline
+gh workflow run shortee-reset -R <owner>/<repo>                                              # after each demo
 ```
 
 ## Security
@@ -140,9 +149,9 @@ gh workflow run shortee-reset                                              # aft
 | [`memento/config.yaml`](memento/config.yaml) | The config of the regeneration; the code goes to `src/`, which is not committed. |
 | [`.github/workflows`](.github/workflows) | The factory (`factory-*.yml`) and `shortee-reset`. |
 | [`.github/factory`](.github/factory) | The prompts of Claude Code and the scripts of the factory. |
-| [`.github/actions`](.github/actions) | Claude Code without a GitHub token, the setup of the tools, and the Daytona preview host. |
+| [`.github/actions`](.github/actions) | Claude Code without a GitHub token, the setup of the tools, the Daytona preview host and the Railway production host. |
 | [`deploy/Dockerfile`](deploy/Dockerfile) | Builds the image of the code. |
-| [`docs`](docs) | Setting up Daytona, and resetting after a demo. |
+| [`docs`](docs) | Setting up Daytona and Railway, and resetting after a demo. |
 
 ## Work on the memento locally
 

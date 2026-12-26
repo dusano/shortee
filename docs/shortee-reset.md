@@ -1,26 +1,38 @@
 # Reset Shortee after a demo
 
-Shortee is a demo: a factory run changes its memento and its app. `shortee-reset` brings everything back to a saved
-starting point, the **baseline**, so that the next demo starts the same way.
+Shortee is a demo: a factory run changes its memento, its app and, once merged, production. `shortee-reset` brings
+everything back to a saved starting point, the **baseline**, so that the next demo starts the same way.
 
 ## Mark the baseline (once)
 
 When the main branch has the memento a demo should start from, mark it as the baseline:
 
 ```sh
-gh workflow run shortee-reset -f action=mark-baseline -f confirm=shortee
+gh workflow run shortee-reset -R <owner>/<repo> -f action=mark-baseline -f confirm=shortee
 ```
 
 This puts the git tag `shortee-baseline` on the head of the main branch. Run it again to move the baseline. On GitHub,
 choose the action `mark-baseline` and type `shortee` in the field *confirm*: moving the baseline changes what every
 later reset restores, so it asks for this confirmation.
 
+With a production host ([Railway](deploy-railway.md)), the tag also records the image of the baseline's code, which a
+reset deploys again:
+
+- If production already runs the code of the memento on main (for example, right after a factory pull request was
+  merged and deployed), that image.
+- Otherwise, marking the baseline first makes it: it regenerates the memento on main and tests the code (step ⑤ of
+  the factory), builds its image (step ⑥), and deploys it to production. This takes as long as a factory run, about
+  10 minutes, and uses the Anthropic API key. If any of it fails, the baseline stays where it was.
+
+To go back to an older memento as the baseline, run a reset first (main's memento becomes the old baseline's), then
+mark the baseline.
+
 ## Reset
 
 After a demo:
 
 ```sh
-gh workflow run shortee-reset
+gh workflow run shortee-reset -R <owner>/<repo>
 ```
 
 Or, on GitHub: **Actions** → **shortee-reset** → **Run workflow** → **Run workflow**.
@@ -33,7 +45,10 @@ A reset:
 3. **closes the factory's open pull requests** (branches `factory/…`) **and open issues** (labels `factory`,
    `factory:needs-info`, `factory:needs-developer`), with a comment that says so, and deletes the branches `factory/…`;
 4. **removes the previews** on the preview host, if there is one ([Daytona](deploy-daytona.md): every sandbox and
-   snapshot of this repository).
+   snapshot of this repository);
+5. **deploys the baseline's image to production**, if there is a production host and the baseline records an image.
+   The app starts again with no data. A baseline marked before the production host was set up records no image, so
+   production is left as it is, with a warning: mark the baseline again, which makes the image.
 
 The run's summary lists what it did.
 

@@ -1,7 +1,8 @@
 # Step ⑦ of the factory: production. A factory run ends with ⑦ waiting for its pull request to be merged; merging is
 # the approval, after the review of the memento and the preview. This workflow takes the image that ⑥ previewed for
-# the pull request and, with no production host set up (the repository variable PRODUCTION_HOST), tells the issue
-# what to deploy: the image, by digest, and how to run it.
+# the pull request and deploys it to the production host (the repository variable PRODUCTION_HOST: railway, see
+# docs/deploy-railway.md). With no production host set up, it tells the issue what to deploy: the image, by digest,
+# and how to run it.
 #
 # The image is the one the pull request was previewed with, by digest: production runs exactly the code that was
 # reviewed. It is the code of main only if it was regenerated from the memento that is now on main: the image's label
@@ -29,7 +30,8 @@ permissions:
   issues: write
 
 jobs:
-  production:
+  # Which factory pull request was merged, and which image it was previewed with.
+  merge:
     runs-on: ubuntu-latest
     steps:
       - name: Find the merged pull request of the factory
@@ -113,13 +115,13 @@ jobs:
           merged="pull request #$PR merged by $BY as \`${GITHUB_SHA:0:7}\`"
           # The status is on the issue of the run; a pull request with no issue gets the comment itself.
           target="${ISSUE:-$PR}"
-          if [ -n "$HOST" ]; then
-            echo "::error::Unknown production host '$HOST' (the repository variable PRODUCTION_HOST). None is supported yet."
-            node .github/factory/status.mjs --if-exists "$target" 7 failure "$merged; not deployed: unknown production host '$HOST'"
-            exit 1
-          fi
           if [ -z "$REF" ]; then
             node .github/factory/status.mjs --if-exists "$target" 7 failure "$merged; no image to deploy: $PROBLEM"
+            exit 0
+          fi
+          if [ -n "$HOST" ]; then
+            # The job deploy goes on.
+            node .github/factory/status.mjs --if-exists "$target" 7 started "$merged; deploying to $HOST"
             exit 0
           fi
           node .github/factory/status.mjs --if-exists "$target" 7 skipped \
@@ -138,3 +140,60 @@ jobs:
 
           <sub>[The run]($RUN_URL)</sub>
           EOF
+    outputs:
+      number: ${{ steps.pr.outputs.number }}
+      issue: ${{ steps.pr.outputs.issue }}
+      by: ${{ steps.pr.outputs.by }}
+      ref: ${{ steps.image.outputs.ref }}
+
+  # Deploys the image to the production host. Only this job has the host's secret; it runs none of the code.
+  deploy:
+    needs: merge
+    if: needs.merge.outputs.ref != '' && vars.PRODUCTION_HOST != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ steps.railway.outputs.url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/actions
+            .github/factory
+          persist-credentials: false
+
+      - name: Check the production host
+        env:
+          HOST: ${{ vars.PRODUCTION_HOST }}
+        run: |
+          [ "$HOST" = railway ] || { echo "::error::Unknown production host '$HOST' (the repository variable PRODUCTION_HOST). Known: railway."; exit 1; }
+
+      - name: Deploy to Railway
+        id: railway
+        if: vars.PRODUCTION_HOST == 'railway'
+        uses: ./.github/actions/deploy-railway
+        with:
+          token: ${{ secrets.RAILWAY_TOKEN }}
+          image: ${{ needs.merge.outputs.ref }}
+          service: ${{ vars.PRODUCTION_SERVICE }}
+          url: ${{ vars.PRODUCTION_URL }}
+
+      - name: Status
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ needs.merge.outputs.issue || needs.merge.outputs.number }}
+          PR: ${{ needs.merge.outputs.number }}
+          BY: ${{ needs.merge.outputs.by }}
+          HOST: ${{ vars.PRODUCTION_HOST }}
+          URL: ${{ steps.railway.outputs.url }}
+          OK: ${{ steps.railway.outcome == 'success' }}
+        run: |
+          merged="pull request #$PR merged by $BY as \`${GITHUB_SHA:0:7}\`"
+          if [ "$OK" = true ]; then
+            # --final: a comment of its own, so that whoever follows the issue hears that it is live.
+            node .github/factory/status.mjs --final --if-exists "$TARGET" 7 success "live at $URL; $merged"
+          else
+            node .github/factory/status.mjs --if-exists "$TARGET" 7 failure "$merged; the deployment to $HOST failed; see the run"
+          fi

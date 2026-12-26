@@ -1,0 +1,89 @@
+# Production host: Railway
+
+With [Railway](https://railway.com) as the production host, merging a pull request of the factory deploys its app to
+production. Without a production host, the factory comments on the issue which image to deploy yourself.
+
+## What it does
+
+When a pull request of the factory is merged, the workflow `factory-production`:
+
+1. finds the image that step ⑥ previewed for the pull request (the tag `pr-<number>`), and takes it by digest, so that
+   production runs exactly the code that was reviewed;
+2. checks that the image was regenerated from the memento that is now on main: from the last commit of the pull
+   request, with no other change to the memento merged in between. If not, it deploys nothing and marks ⑦ failed;
+3. points the Railway service at the image and deploys it, waits until the deployment is live and the app answers;
+4. marks ⑦ of the issue: 🟢 live at the address (with a comment, so that whoever follows the issue hears of it), or
+   🔴 with a link to the run.
+
+The run also appears as a deployment to the environment **production** of the repository on GitHub, with the address.
+
+The app keeps its short URLs in memory, so each deployment starts with none.
+
+## Set it up
+
+1. **Choose a plan.** On the free plan, Railway puts a service to sleep after a few minutes without traffic, and the
+   app would lose its data. The Hobby plan ($5 a month, which includes $5 of usage) keeps it running; this app uses
+   about $1 of it.
+2. **Create the service** from an image the factory has already built:
+   1. In Railway, **New Project** → **Empty Project**, then **Create** → **Docker Image**.
+   2. Enter the image of a previewed pull request, for example `ghcr.io/<owner>/<repo>:pr-<number>` (the pull
+      request's section **Preview** names it). Railway pulls it without a login, so the package must be public: your
+      profile → **Packages** → the package → **Package settings** → **Change visibility** → **Public**.
+   3. In the service's **Settings**: set the region (for example **EU West**, Amsterdam), keep one replica, and keep
+      **Serverless** off.
+   4. In **Variables**, add:
+
+      | Variable | Value |
+      |---|---|
+      | `PORT` | `8080` |
+      | `NODE_ENV` | `production` |
+      | `APP_BASE_URL` | the address of the app, for example `https://shortee.io` |
+
+   5. **Deploy** the changes.
+3. **Give it an address.** In the service's **Settings** → **Networking**:
+   - **Generate Domain** gives an address on `up.railway.app`, which works at once.
+   - **Custom Domain** adds your own (port `8080`). Railway shows the DNS records to create at your DNS provider: a
+     CNAME, and a TXT record that proves the domain is yours. Railway issues the TLS certificate once both are in
+     place.
+   - For a root domain (`example.io`, not `www.example.io`), the DNS provider must support an ALIAS record or CNAME
+     flattening. At Namecheap: **Advanced DNS** → **Add new record** → **ALIAS Record**, host `@`, value the target
+     Railway gives. Then add the TXT record. Providers without either (Route 53, GoDaddy, and others listed by
+     [Railway](https://docs.railway.com/networking/domains/working-with-domains)) can move their nameservers to
+     Cloudflare, which flattens CNAMEs.
+4. **Create a project token**: the project's **Settings** → **Tokens** (the project's settings, not the service's),
+   for the environment `production`. A project token can change only that environment of that project. Store it as a
+   secret of the GitHub environment `production` of your repository, the only environment the deploy job runs in, so
+   that no other job can read it. The first command creates the environment; the second asks for the value:
+
+   ```sh
+   gh api -X PUT repos/<owner>/<repo>/environments/production
+   gh secret set RAILWAY_TOKEN -R <owner>/<repo> --env production
+   ```
+
+   `-R` names your repository. Without it, `gh` picks one from the folder you are in, and in a clone of a fork that
+   can be the original repository.
+
+   A secret of the whole repository (the same command without `--env production`) also works, but every job can
+   read it.
+
+5. **Choose Railway as the production host**, and give the address the factory reports and checks:
+
+   ```sh
+   gh variable set PRODUCTION_HOST -R <owner>/<repo> --body railway
+   gh variable set PRODUCTION_URL -R <owner>/<repo> --body https://shortee.io
+   ```
+
+   Without `PRODUCTION_URL`, the factory uses the service's first custom domain, else its Railway domain. If the
+   project has more than one service, also set `PRODUCTION_SERVICE` to the name of the app's service.
+
+For a demo repository with [`shortee-reset`](shortee-reset.md), mark the baseline again once production runs the
+code of main: a reset then deploys that image again.
+
+The next merge of a factory pull request deploys it. To stop deploying, remove the variable:
+`gh variable delete PRODUCTION_HOST -R <owner>/<repo>`.
+
+## Security
+
+- The token is given only to the job that talks to Railway. That job runs none of the regenerated code.
+- The job runs in the GitHub environment `production`. In the repository's **Settings** → **Environments**, you can
+  require a reviewer for it, or limit it to the branch `main`.

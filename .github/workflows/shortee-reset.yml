@@ -3,13 +3,16 @@
 #   gh workflow run shortee-reset -f action=mark-baseline -f confirm=shortee  (mark the head of main as the baseline)
 # See docs/shortee-reset.md.
 #
-# The baseline is the git tag `shortee-baseline`. A reset:
+# The baseline is the git tag `shortee-baseline`. With a production host (PRODUCTION_HOST), the tag also names the image
+# of the baseline's code, which production runs once the baseline is marked: if production does not run the code of
+# the memento on main yet, marking the baseline regenerates it (steps ⑤ and ⑥ of the factory) and deploys it. A reset:
 #   1. cancels the factory runs that are still going, so that none of them changes anything afterwards;
 #   2. restores memento/ on the main branch to the baseline, with a new commit (no force push: the history keeps the
 #      demo);
 #   3. closes the open pull requests of the factory (branches factory/…) and the open issues with a factory label,
 #      with a comment, and deletes the branches factory/…;
-#   4. removes the previews of the preview host (PREVIEW_HOST).
+#   4. removes the previews of the preview host (PREVIEW_HOST);
+#   5. deploys the baseline's image to the production host, which also empties the app's data.
 # Everything else (other issues and pull requests, the images in the GitHub Container Registry) is left as it is.
 name: shortee-reset
 run-name: "shortee-reset: ${{ inputs.action }}"
@@ -48,9 +51,117 @@ jobs:
         run: |
           [ "$CONFIRM" = shortee ] || { echo "::error::Type shortee in the field confirm to mark the baseline."; exit 1; }
 
-  mark-baseline:
+  # With a production host, the baseline names the image of its code, which a reset deploys again. If production
+  # already runs the code of the memento on main, that image; else the jobs below regenerate it, build its image and
+  # deploy it. Only the jobs that deploy have the production host's secret; they run none of the code.
+  baseline-production:
     needs: check
-    if: inputs.action == 'mark-baseline'
+    if: inputs.action == 'mark-baseline' && vars.PRODUCTION_HOST != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Check the production host
+        env:
+          HOST: ${{ vars.PRODUCTION_HOST }}
+        run: |
+          [ "$HOST" = railway ] || { echo "::error::Unknown production host '$HOST' (the repository variable PRODUCTION_HOST). Known: railway."; exit 1; }
+      - name: The image on Railway
+        id: railway
+        uses: ./.github/actions/deploy-railway
+        with:
+          mode: current
+          token: ${{ secrets.RAILWAY_TOKEN }}
+          service: ${{ vars.PRODUCTION_SERVICE }}
+      - name: Is it the code of the memento on main?
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          MAIN: ${{ github.event.repository.default_branch }}
+          IMAGE: ${{ steps.railway.outputs.image }}
+        run: |
+          set -euo pipefail
+          commit="$(gh api "repos/$GH_REPO/commits/$MAIN" --jq .sha)"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          # The image's label names the commit of the memento it was regenerated from.
+          revision="$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Image}}' 2>/dev/null \
+            | jq -r '(if has("linux/amd64") then .["linux/amd64"] else . end).config.Labels["org.opencontainers.image.revision"] // empty' || true)"
+          memento() { gh api "repos/$GH_REPO/contents/?ref=$1" --jq '.[] | select(.path == "memento") | .sha'; }
+          if [ -n "$revision" ] && [ "$(memento "$revision")" = "$(memento "$commit")" ]; then
+            echo "Production runs the code of the memento on main at ${commit:0:7}: $IMAGE."
+            echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
+          else
+            echo "Production runs $IMAGE, the code of the memento at ${revision:-an unknown commit}, not of the memento on main at ${commit:0:7}: the code of main is regenerated and deployed."
+          fi
+    outputs:
+      commit: ${{ steps.check.outputs.commit }}
+      image: ${{ steps.check.outputs.image }}
+
+  # Steps ⑤ and ⑥ of the factory for the memento on main, with no pull request and no issue.
+  baseline-regenerate:
+    needs: baseline-production
+    if: needs.baseline-production.outputs.image == ''
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      actions: read
+    uses: ./.github/workflows/factory-regenerate.yml
+    with:
+      ref: ${{ needs.baseline-production.outputs.commit }}
+    secrets: inherit
+
+  baseline-image:
+    needs: baseline-regenerate
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      packages: write
+    uses: ./.github/workflows/factory-preview.yml
+    with:
+      commit: ${{ needs.baseline-regenerate.outputs.commit }}
+      code-artifact-id: ${{ needs.baseline-regenerate.outputs.code-artifact-id }}
+      code-hash: ${{ needs.baseline-regenerate.outputs.code-hash }}
+
+  baseline-deploy:
+    needs: baseline-image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    environment:
+      name: production
+      url: ${{ steps.railway.outputs.url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Deploy the code of main to Railway
+        id: railway
+        uses: ./.github/actions/deploy-railway
+        with:
+          token: ${{ secrets.RAILWAY_TOKEN }}
+          image: ${{ needs.baseline-image.outputs.image }}
+          service: ${{ vars.PRODUCTION_SERVICE }}
+          url: ${{ vars.PRODUCTION_URL }}
+    outputs:
+      image: ${{ needs.baseline-image.outputs.image }}
+
+  mark-baseline:
+    needs: [check, baseline-production, baseline-deploy]
+    # With no production host; or once production runs the code of main, as it did or after the jobs above.
+    if: >-
+      always() && inputs.action == 'mark-baseline' && needs.check.result == 'success' &&
+      (needs.baseline-production.result == 'skipped' ||
+       (needs.baseline-production.result == 'success' &&
+        (needs.baseline-production.outputs.image != '' || needs.baseline-deploy.result == 'success')))
     runs-on: ubuntu-latest
     permissions:
       contents: write # the tag
@@ -60,16 +171,35 @@ jobs:
           ref: ${{ github.event.repository.default_branch }}
           fetch-depth: 0
       - name: Mark the baseline
+        env:
+          # The commit whose memento production runs; else the head of main.
+          COMMIT: ${{ needs.baseline-production.outputs.commit }}
+          IMAGE: ${{ needs.baseline-production.outputs.image || needs.baseline-deploy.outputs.image }}
         run: |
           set -euo pipefail
-          previous="$(git rev-parse --verify --quiet "refs/tags/$TAG" || true)"
-          git tag -f "$TAG" HEAD
-          git push -f origin "refs/tags/$TAG"
-          commit="$(git rev-parse --short HEAD)"
+          previous="$(git rev-parse --verify --quiet "refs/tags/$TAG^{commit}" || true)"
+          commit="$(git rev-parse "${COMMIT:-HEAD}")"
+          # An annotated tag: its message names the image of production, which a reset deploys again.
           {
-            echo "### The baseline of Shortee is \`$commit\`"
+            echo "The baseline of Shortee (shortee-reset)"
+            if [ -n "$IMAGE" ]; then
+              echo
+              echo "production-image: $IMAGE"
+            fi
+          } > "$RUNNER_TEMP/tag.txt"
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            tag -f -a "$TAG" -F "$RUNNER_TEMP/tag.txt" "$commit"
+          git push -f origin "refs/tags/$TAG"
+          {
+            echo "### The baseline of Shortee is \`${commit:0:7}\`"
             echo
-            echo "$(git log -1 --format='%s' HEAD)"
+            echo "$(git log -1 --format='%s' "$commit")"
+            echo
+            if [ -n "$IMAGE" ]; then
+              echo "Production: \`$IMAGE\`, which a reset deploys again."
+            else
+              echo "No production host is set up, so a reset leaves production as it is."
+            fi
             if [ -n "$previous" ]; then
               echo
               echo "It was \`${previous:0:7}\`."
@@ -96,9 +226,12 @@ jobs:
           fetch-depth: 0
 
       - name: Check the baseline
+        id: baseline
         run: |
           git rev-parse --verify --quiet "refs/tags/$TAG" > /dev/null \
             || { echo "::error::There is no baseline (the tag $TAG). Run shortee-reset with action mark-baseline first."; exit 1; }
+          # The image of production at the baseline, if it was marked with a production host.
+          echo "image=$(git for-each-ref "refs/tags/$TAG" --format='%(contents)' | sed -n 's/^production-image: //p' | head -1)" >> "$GITHUB_OUTPUT"
 
       - name: Cancel the factory runs that are still going
         run: |
@@ -113,7 +246,7 @@ jobs:
         id: memento
         run: |
           set -euo pipefail
-          baseline="$(git rev-parse --short "refs/tags/$TAG")"
+          baseline="$(git rev-parse --short "refs/tags/$TAG^{commit}")"
           echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
           git rm -r -q --ignore-unmatch memento
           git checkout "refs/tags/$TAG" -- memento
@@ -186,6 +319,8 @@ jobs:
             echo "| Closed issues | ${ISSUES:-none} |"
             echo "| Deleted branches | ${BRANCHES:-0} |"
           } >> "$GITHUB_STEP_SUMMARY"
+    outputs:
+      image: ${{ steps.baseline.outputs.image }}
 
   # Only this job has the preview host's secret.
   previews:
@@ -214,3 +349,51 @@ jobs:
         env:
           REMOVED: ${{ steps.daytona.outputs.removed }}
         run: echo "### Removed ${REMOVED:-0} previews on Daytona" >> "$GITHUB_STEP_SUMMARY"
+
+  # Only this job has the production host's secret; it runs none of the code.
+  production:
+    needs: reset
+    if: vars.PRODUCTION_HOST != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    environment:
+      name: production
+      url: ${{ steps.railway.outputs.url }}
+    steps:
+      - name: Check the baseline's image
+        env:
+          IMAGE: ${{ needs.reset.outputs.image }}
+        run: |
+          if [ -z "$IMAGE" ]; then
+            echo "::warning::The baseline names no image of production, so production is left as it is. Mark the baseline again (action mark-baseline) when production runs the code of main."
+            echo "### Production is left as it is: the baseline names no image of production" >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: needs.reset.outputs.image != ''
+        with:
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Check the production host
+        if: needs.reset.outputs.image != ''
+        env:
+          HOST: ${{ vars.PRODUCTION_HOST }}
+        run: |
+          [ "$HOST" = railway ] || { echo "::error::Unknown production host '$HOST' (the repository variable PRODUCTION_HOST). Known: railway."; exit 1; }
+      - name: Deploy the baseline to Railway
+        id: railway
+        if: needs.reset.outputs.image != ''
+        uses: ./.github/actions/deploy-railway
+        with:
+          token: ${{ secrets.RAILWAY_TOKEN }}
+          image: ${{ needs.reset.outputs.image }}
+          service: ${{ vars.PRODUCTION_SERVICE }}
+          url: ${{ vars.PRODUCTION_URL }}
+      - name: Summary
+        if: needs.reset.outputs.image != ''
+        env:
+          IMAGE: ${{ needs.reset.outputs.image }}
+          URL: ${{ steps.railway.outputs.url }}
+        run: |
+          echo "### Production at $URL runs the baseline again, with no data: \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
