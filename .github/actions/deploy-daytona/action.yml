@@ -1,0 +1,45 @@
+# The preview host Daytona (https://www.daytona.io): runs the image of a pull request in a public Daytona sandbox and
+# gives its address. Set up in docs/deploy-daytona.md.
+#
+# - A snapshot of the image is made once per code hash (about 30 s), then each preview is a sandbox of that snapshot
+#   (about 1 s). Daytona pulls the image from the registry, so the package must be public.
+# - Daytona does not run the image's CMD, so the app is started in a process session, with PORT and APP_BASE_URL (the
+#   address of the sandbox, known only once it exists).
+# - A stopped sandbox does not start again on a request, and its processes do not come back, so a preview never stops
+#   on its own. It is replaced by the next preview of its pull request, and removed with its snapshot once the pull
+#   request is closed (on the next preview of any pull request).
+# - Daytona shows a warning page the first time a browser opens the address; the pull request says so.
+name: Deploy to Daytona
+description: Runs the image of a pull request in a public Daytona sandbox and gives its address
+inputs:
+  api-key:
+    description: Daytona API key (write and delete of sandboxes and snapshots)
+    required: true
+  image:
+    description: The image to run, with a tag (not latest)
+    required: true
+  hash:
+    description: The hash of the code (names the snapshot)
+    required: true
+  pr:
+    description: The pull request of the preview
+    required: true
+  github-token:
+    description: Token that can read the pull requests (to remove the previews of closed ones)
+    required: true
+outputs:
+  url:
+    description: The address of the preview
+    value: ${{ steps.deploy.outputs.url }}
+runs:
+  using: composite
+  steps:
+    - id: deploy
+      shell: bash
+      env:
+        DAYTONA_API_KEY: ${{ inputs.api-key }}
+        IMAGE: ${{ inputs.image }}
+        HASH: ${{ inputs.hash }}
+        PR: ${{ inputs.pr }}
+        GH_TOKEN: ${{ inputs.github-token }}
+      run: bash "$GITHUB_ACTION_PATH/deploy.sh"

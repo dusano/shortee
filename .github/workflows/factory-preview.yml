@@ -7,8 +7,10 @@
 # `code-<hash>`, the hash of the code, and `pr-<number>`, the latest of the pull request. The pull request gets a
 # section `Preview` that says how to run it. The production (step ⑦) will run the same image, with no new build.
 #
-# Layer 2, a preview at an address of its own on a host that the fork chooses, is not here yet. Without a preview host
-# the step succeeds with the image to run locally: a preview host is optional.
+# Layer 2, optional: a preview at an address of its own, on the host that the repository variable PREVIEW_HOST names.
+# Each host is an action .github/actions/deploy-<host>, set up as docs/deploy-<host>.md says:
+#   daytona  Daytona sandboxes (secret DAYTONA_API_KEY)
+# Without a preview host the step succeeds with the image to run locally.
 #
 # The image is built for linux/amd64 and linux/arm64 (Apple Silicon), each natively on a runner of its own
 # (ubuntu-24.04-arm is free for public repositories). A private fork, which has no free arm64 runner, sets the repository
@@ -44,6 +46,10 @@ on:
         description: Issue of the run, which shows its status
         type: string
         required: true
+    secrets:
+      DAYTONA_API_KEY:
+        description: For the preview host daytona
+        required: false
 
 permissions:
   contents: read
@@ -197,8 +203,42 @@ jobs:
       image: ${{ steps.push.outputs.image }}
       digest: ${{ steps.push.outputs.digest }}
 
+  # Runs the image on the preview host, if there is one. Only this job has the host's secret; it runs none of the code.
+  deploy:
+    needs: [build, push]
+    if: vars.PREVIEW_HOST != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: read # to remove the previews of closed pull requests
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/actions
+          persist-credentials: false
+
+      - name: Check the preview host
+        env:
+          HOST: ${{ vars.PREVIEW_HOST }}
+        run: |
+          [ "$HOST" = daytona ] || { echo "::error::Unknown preview host '$HOST' (the repository variable PREVIEW_HOST). Known: daytona."; exit 1; }
+
+      - name: Deploy to Daytona
+        id: daytona
+        if: vars.PREVIEW_HOST == 'daytona'
+        uses: ./.github/actions/deploy-daytona
+        with:
+          api-key: ${{ secrets.DAYTONA_API_KEY }}
+          image: ${{ needs.push.outputs.image }}:code-${{ needs.build.outputs.hash }}
+          hash: ${{ needs.build.outputs.hash }}
+          pr: ${{ inputs.pr }}
+          github-token: ${{ github.token }}
+    outputs:
+      url: ${{ steps.daytona.outputs.url }}
+
   report:
-    needs: [start, build, push]
+    needs: [start, build, push, deploy]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -218,6 +258,10 @@ jobs:
           DIGEST: ${{ needs.push.outputs.digest }}
           BUILD: ${{ needs.build.result }}
           PUSH: ${{ needs.push.result }}
+          DEPLOY: ${{ needs.deploy.result }}
+          HOST: ${{ vars.PREVIEW_HOST }}
+          URL: ${{ needs.deploy.outputs.url }}
+          DOCS: ${{ github.server_url }}/${{ github.repository }}/blob/${{ github.event.repository.default_branch }}/docs/deploy-daytona.md
           PLATFORMS: ${{ needs.start.outputs.platforms }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -225,20 +269,45 @@ jobs:
           if [ "$PUSH" = success ]; then
             ref="$IMAGE:code-$HASH"
             platforms="$(jq -r 'map("linux/" + .) | join(" and ")' <<<"$PLATFORMS")"
-            {
-              echo "> 🟢 **The image of the code is ready.** Run it locally with Docker, then open http://localhost:8080 (Ctrl+C stops it)."
-              echo
+            local_run() {
               echo '```sh'
               echo "docker run --rm --init -p 8080:8080 -e PORT=8080 -e APP_BASE_URL=http://localhost:8080 $ref"
               echo '```'
               echo
               echo "<sub>Image \`$ref\` (\`${DIGEST:0:19}…\`) for $platforms, built from the memento at \`${COMMIT:0:7}\`. The tag \`pr-$PR\` follows the latest code of this pull request.</sub>"
-              echo
-              echo "For an online preview, set up a preview host."
-            } | node .github/factory/pr-section.mjs "$PR" preview Preview
-            # The last step of a run without a preview host: its comment tells the issue that the run is done.
-            node .github/factory/status.mjs --final "$ISSUE" 6 success \
-              "image \`$ref\` to run locally; pull request #$PR is ready for review"
+            }
+            if [ -z "$HOST" ]; then
+              {
+                echo "> 🟢 **The image of the code is ready.** Run it locally with Docker, then open http://localhost:8080 (Ctrl+C stops it)."
+                echo
+                local_run
+                echo
+                echo "For an online preview, set up a preview host, for example [Daytona]($DOCS)."
+              } | node .github/factory/pr-section.mjs "$PR" preview Preview
+              # The last step of a run without a preview host: its comment tells the issue that the run is done.
+              node .github/factory/status.mjs --final "$ISSUE" 6 success \
+                "image \`$ref\` to run locally; pull request #$PR is ready for review"
+            elif [ "$DEPLOY" = success ] && [ -n "$URL" ]; then
+              {
+                echo "> 🟢 **Try it online: $URL**"
+                echo ">"
+                echo "> The preview runs on Daytona, which shows a warning page (\"Preview URL Warning\") the first time you open the link: choose **I Understand, Continue**."
+                echo
+                echo "Or run it locally with Docker, then open http://localhost:8080 (Ctrl+C stops it):"
+                echo
+                local_run
+              } | node .github/factory/pr-section.mjs "$PR" preview Preview
+              node .github/factory/status.mjs --final "$ISSUE" 6 success \
+                "online at $URL; pull request #$PR is ready for review"
+            else
+              {
+                echo "> ❌ **The preview on $HOST could not be started.** See [the run]($RUN_URL). The image of the code is ready: run it locally with Docker, then open http://localhost:8080 (Ctrl+C stops it)."
+                echo
+                local_run
+              } | node .github/factory/pr-section.mjs "$PR" preview Preview
+              node .github/factory/status.mjs "$ISSUE" 6 failure \
+                "the preview on $HOST could not be started; image \`$ref\` to run locally; see the run"
+            fi
           else
             if [ "$BUILD" != success ]; then what="built"; else what="pushed to the GitHub Container Registry"; fi
             echo "> ❌ **The image could not be $what.** See [the run]($RUN_URL)." \
