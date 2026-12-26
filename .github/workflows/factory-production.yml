@@ -38,11 +38,13 @@ jobs:
           number="$(jq -r .number <<<"$pr")"
           # The factory writes the issue of the run into the pull request.
           issue="$(jq -r '.body // ""' <<<"$pr" | sed -n 's/.*<!-- factory-issue: \([0-9]*\) -->.*/\1/p' | head -1)"
-          echo "Pull request #$number (issue #${issue:-?}), merged by @$(jq -r '.merged_by.login // "someone"' <<<"$pr")."
+          # The list of pull requests of a commit has no merged_by; the pull request itself has it.
+          by="$(gh api "repos/$GH_REPO/pulls/$number" --jq '.merged_by.login // "someone"')"
+          echo "Pull request #$number (issue #${issue:-?}), merged by @$by."
           {
             echo "number=$number"
             echo "issue=$issue"
-            echo "by=$(jq -r '.merged_by.login // "someone"' <<<"$pr")"
+            echo "by=$by"
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
