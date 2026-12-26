@@ -1,5 +1,5 @@
 # Resets Shortee to its baseline after a demo, or marks the baseline. Started by hand: the button Run workflow, or
-#   gh workflow run shortee-reset -f confirm=shortee                         (reset)
+#   gh workflow run shortee-reset                                            (reset)
 #   gh workflow run shortee-reset -f action=mark-baseline -f confirm=shortee  (mark the head of main as the baseline)
 # See docs/shortee-reset.md.
 #
@@ -23,9 +23,9 @@ on:
         options: [reset, mark-baseline]
         default: reset
       confirm:
-        description: Type shortee to confirm
+        description: For mark-baseline, type shortee to confirm
         type: string
-        required: true
+        required: false
 
 permissions: {}
 
@@ -40,11 +40,13 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
+      # Moving the baseline changes what every later reset restores, so it is confirmed; a reset is not.
       - name: Confirm
+        if: inputs.action == 'mark-baseline'
         env:
           CONFIRM: ${{ inputs.confirm }}
         run: |
-          [ "$CONFIRM" = shortee ] || { echo "::error::Type shortee in the field confirm to run shortee-reset."; exit 1; }
+          [ "$CONFIRM" = shortee ] || { echo "::error::Type shortee in the field confirm to mark the baseline."; exit 1; }
 
   mark-baseline:
     needs: check

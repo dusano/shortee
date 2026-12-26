@@ -11,17 +11,19 @@ When the main branch has the memento a demo should start from, mark it as the ba
 gh workflow run shortee-reset -f action=mark-baseline -f confirm=shortee
 ```
 
-This puts the git tag `shortee-baseline` on the head of the main branch. Run it again to move the baseline.
+This puts the git tag `shortee-baseline` on the head of the main branch. Run it again to move the baseline. On GitHub,
+choose the action `mark-baseline` and type `shortee` in the field *confirm*: moving the baseline changes what every
+later reset restores, so it asks for this confirmation.
 
 ## Reset
 
 After a demo:
 
 ```sh
-gh workflow run shortee-reset -f confirm=shortee
+gh workflow run shortee-reset
 ```
 
-Or, on GitHub: **Actions** → **shortee-reset** → **Run workflow**, then type `shortee` in the field *confirm*.
+Or, on GitHub: **Actions** → **shortee-reset** → **Run workflow** → **Run workflow**.
 
 A reset:
 
