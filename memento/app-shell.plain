@@ -15,6 +15,7 @@ Every page has a header and the page content.
 - The content of the home page `GET /` is the hero:
   - a visually hidden level-1 heading :AppTitle:
   - the line `Shortee is an open source URL shortener demo.`, with `Shortee` in :PrimaryColor:
+  - directly below it, the disclaimer `Shortee is a demo only: it does not retain redirects. They are forgotten every time a new version of Shortee is deployed.`, as plain 14 px text in `#a3a3a3`, smaller than the line above
 
 # page-not-found
 A request for a path that matches no page returns HTTP 404 and shows an error :Alert: `Page not found` in the page layout.

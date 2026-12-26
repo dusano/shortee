@@ -16,4 +16,7 @@ On `GET /`, the `<html>` element has `lang="en"`.
 - a level-1 heading `Shortee`
 - the text `Shortee is an open source URL shortener demo.`
 
+# hero-disclaimer
+`GET /` shows the text `Shortee is a demo only: it does not retain redirects. They are forgotten every time a new version of Shortee is deployed.` after the text `Shortee is an open source URL shortener demo.`.
+
 ***acceptance tests***
