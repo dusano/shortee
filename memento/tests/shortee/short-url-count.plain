@@ -1,0 +1,22 @@
+---
+module: shortee
+func_id: short-url-count
+---
+
+***conformance tests***
+
+# count-line
+`GET /` shows one line `<n> short URLs created`, where `<n>` is digits only, or `1 short URL created` when the number is 1.
+- The line comes after the text `Shortee is an open source URL shortener demo.` and before :ShortenForm:.
+
+# count-after-create
+Creating two short URLs, both for `https://example.com/count`, raises the number by 1 each time.
+- The number before is read from `GET /`.
+- The response to each submission shows the number already raised.
+- A `GET /` afterwards shows the number raised by 2.
+- Whenever the number is 1, the line is `1 short URL created`; otherwise it is `<n> short URLs created`.
+
+# count-after-redirect
+After creating a short URL, a `GET` of the `New URL` link's href, without following redirects, does not change the number shown on `GET /`.
+
+***acceptance tests***
