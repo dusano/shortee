@@ -1,0 +1,204 @@
+# Resets Shortee to its baseline after a demo, or marks the baseline. Started by hand: the button Run workflow, or
+#   gh workflow run shortee-reset -f confirm=shortee                         (reset)
+#   gh workflow run shortee-reset -f action=mark-baseline -f confirm=shortee  (mark the head of main as the baseline)
+# See docs/shortee-reset.md.
+#
+# The baseline is the git tag `shortee-baseline`. A reset:
+#   1. cancels the factory runs that are still going, so that none of them changes anything afterwards;
+#   2. restores memento/ on the main branch to the baseline, with a new commit (no force push: the history keeps the
+#      demo);
+#   3. closes the open pull requests of the factory (branches factory/…) and the open issues with a factory label,
+#      with a comment, and deletes the branches factory/…;
+#   4. removes the previews of the preview host (PREVIEW_HOST).
+# Everything else (other issues and pull requests, the images in the GitHub Container Registry) is left as it is.
+name: shortee-reset
+run-name: "shortee-reset: ${{ inputs.action }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: reset (Shortee back to the baseline) or mark-baseline (the head of main becomes the baseline)
+        type: choice
+        options: [reset, mark-baseline]
+        default: reset
+      confirm:
+        description: Type shortee to confirm
+        type: string
+        required: true
+
+permissions: {}
+
+concurrency:
+  group: shortee-reset
+  cancel-in-progress: false
+
+env:
+  TAG: shortee-baseline
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Confirm
+        env:
+          CONFIRM: ${{ inputs.confirm }}
+        run: |
+          [ "$CONFIRM" = shortee ] || { echo "::error::Type shortee in the field confirm to run shortee-reset."; exit 1; }
+
+  mark-baseline:
+    needs: check
+    if: inputs.action == 'mark-baseline'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # the tag
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+      - name: Mark the baseline
+        run: |
+          set -euo pipefail
+          previous="$(git rev-parse --verify --quiet "refs/tags/$TAG" || true)"
+          git tag -f "$TAG" HEAD
+          git push -f origin "refs/tags/$TAG"
+          commit="$(git rev-parse --short HEAD)"
+          {
+            echo "### The baseline of Shortee is \`$commit\`"
+            echo
+            echo "$(git log -1 --format='%s' HEAD)"
+            [ -n "$previous" ] && echo && echo "It was \`${previous:0:7}\`."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
+  reset:
+    needs: check
+    if: inputs.action == 'reset'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write # cancel the factory runs
+      contents: write # the commit on main, deleting the branches factory/…
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      MAIN: ${{ github.event.repository.default_branch }}
+    steps:
+      - name: Cancel the factory runs that are still going
+        run: |
+          set -uo pipefail
+          for status in queued in_progress waiting pending requested; do
+            for run in $(gh run list --workflow factory-issue.yml --status "$status" --limit 100 --json databaseId --jq '.[].databaseId'); do
+              gh run cancel "$run" > /dev/null && echo "Cancelled the run $run." || echo "::warning::Cannot cancel the run $run."
+            done
+          done
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Restore the memento
+        id: memento
+        run: |
+          set -euo pipefail
+          git rev-parse --verify --quiet "refs/tags/$TAG" > /dev/null \
+            || { echo "::error::There is no baseline (the tag $TAG). Run shortee-reset with action mark-baseline first."; exit 1; }
+          baseline="$(git rev-parse --short "refs/tags/$TAG")"
+          echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
+          git rm -r -q --ignore-unmatch memento
+          git checkout "refs/tags/$TAG" -- memento
+          if git diff --cached --quiet; then
+            echo "The memento is already the baseline ($baseline)."
+            echo "changed=" >> "$GITHUB_OUTPUT"
+          else
+            git diff --cached --stat
+            git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+              commit -q -m "Reset Shortee to the baseline $baseline" -m "Restores memento/ as it was at the tag $TAG (shortee-reset)."
+            git push origin "HEAD:$MAIN"
+            echo "changed=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Close the pull requests and issues of the factory
+        id: close
+        env:
+          BASELINE: ${{ steps.memento.outputs.baseline }}
+        run: |
+          set -uo pipefail
+          note="Closed by shortee-reset, which reset Shortee to the baseline \`$BASELINE\`."
+          prs="" issues=""
+          for pr in $(gh pr list --state open --limit 200 --json number,headRefName --jq '.[] | select(.headRefName | startswith("factory/")) | .number'); do
+            gh pr close "$pr" --comment "$note" > /dev/null && prs="$prs #$pr" || echo "::warning::Cannot close the pull request #$pr."
+          done
+          for issue in $(for label in factory factory:needs-info factory:needs-developer; do
+                           gh issue list --state open --label "$label" --limit 200 --json number --jq '.[].number'
+                         done | sort -un); do
+            gh issue close "$issue" --reason "not planned" --comment "$note" > /dev/null && issues="$issues #$issue" \
+              || echo "::warning::Cannot close the issue #$issue."
+          done
+          echo "Closed pull requests:${prs:- none}"
+          echo "Closed issues:${issues:- none}"
+          {
+            echo "prs=${prs# }"
+            echo "issues=${issues# }"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Delete the branches of the factory
+        id: branches
+        run: |
+          set -uo pipefail
+          n=0
+          for ref in $(git ls-remote --heads origin 'factory/*' | cut -f2); do
+            git push -q origin --delete "${ref#refs/heads/}" && n=$((n + 1)) || echo "::warning::Cannot delete ${ref#refs/heads/}."
+          done
+          echo "Deleted $n branches."
+          echo "deleted=$n" >> "$GITHUB_OUTPUT"
+
+      - name: Summary
+        if: always()
+        env:
+          BASELINE: ${{ steps.memento.outputs.baseline }}
+          CHANGED: ${{ steps.memento.outputs.changed }}
+          PRS: ${{ steps.close.outputs.prs }}
+          ISSUES: ${{ steps.close.outputs.issues }}
+          BRANCHES: ${{ steps.branches.outputs.deleted }}
+        run: |
+          {
+            echo "### Shortee is reset to the baseline \`${BASELINE:-?}\`"
+            echo
+            echo "| | |"
+            echo "|---|---|"
+            echo "| Memento | ${CHANGED:+restored in \`$CHANGED\`}${CHANGED:-already the baseline} |"
+            echo "| Closed pull requests | ${PRS:-none} |"
+            echo "| Closed issues | ${ISSUES:-none} |"
+            echo "| Deleted branches | ${BRANCHES:-0} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Only this job has the preview host's secret.
+  previews:
+    needs: reset
+    if: vars.PREVIEW_HOST != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Check the preview host
+        env:
+          HOST: ${{ vars.PREVIEW_HOST }}
+        run: |
+          [ "$HOST" = daytona ] || { echo "::error::Unknown preview host '$HOST' (the repository variable PREVIEW_HOST). Known: daytona."; exit 1; }
+      - name: Remove the previews on Daytona
+        id: daytona
+        uses: ./.github/actions/deploy-daytona
+        with:
+          mode: remove-all
+          api-key: ${{ secrets.DAYTONA_API_KEY }}
+      - name: Summary
+        env:
+          REMOVED: ${{ steps.daytona.outputs.removed }}
+        run: echo "### Removed ${REMOVED:-0} previews on Daytona" >> "$GITHUB_STEP_SUMMARY"

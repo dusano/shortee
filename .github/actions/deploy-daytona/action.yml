@@ -9,28 +9,36 @@
 #   on its own. It is replaced by the next preview of its pull request, and removed with its snapshot once the pull
 #   request is closed (on the next preview of any pull request).
 # - Daytona shows a warning page the first time a browser opens the address; the pull request says so.
+#
+# With mode `remove-all` (for shortee-reset), it removes every preview of the repository and its snapshots instead.
 name: Deploy to Daytona
 description: Runs the image of a pull request in a public Daytona sandbox and gives its address
 inputs:
+  mode:
+    description: deploy (a preview of a pull request), or remove-all (every preview of the repository)
+    default: deploy
   api-key:
     description: Daytona API key (write and delete of sandboxes and snapshots)
     required: true
   image:
     description: The image to run, with a tag (not latest)
-    required: true
+    required: false # for deploy
   hash:
     description: The hash of the code (names the snapshot)
-    required: true
+    required: false # for deploy
   pr:
     description: The pull request of the preview
-    required: true
+    required: false # for deploy
   github-token:
     description: Token that can read the pull requests (to remove the previews of closed ones)
-    required: true
+    required: false # for deploy
 outputs:
   url:
-    description: The address of the preview
+    description: The address of the preview (deploy)
     value: ${{ steps.deploy.outputs.url }}
+  removed:
+    description: How many previews were removed (remove-all)
+    value: ${{ steps.deploy.outputs.removed }}
 runs:
   using: composite
   steps:
@@ -42,4 +50,10 @@ runs:
         HASH: ${{ inputs.hash }}
         PR: ${{ inputs.pr }}
         GH_TOKEN: ${{ inputs.github-token }}
-      run: bash "$GITHUB_ACTION_PATH/deploy.sh"
+        MODE: ${{ inputs.mode }}
+      run: |
+        case "$MODE" in
+          deploy) bash "$GITHUB_ACTION_PATH/deploy.sh" ;;
+          remove-all) bash "$GITHUB_ACTION_PATH/remove-all.sh" ;;
+          *) echo "::error::Unknown mode '$MODE'."; exit 1 ;;
+        esac
