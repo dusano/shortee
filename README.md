@@ -21,6 +21,8 @@ The factory runs as GitHub Actions, with [Claude Code](https://claude.com/claude
      label `factory:needs-developer`, and says why.
 4. **Review the pull request.** It has the memento change, the details the factory decided, the notes of its review,
    the regeneration with its test results, and a **Preview** section: try the app online, or run its image locally.
+   - **Comment on the pull request** to have the factory change it, for example *"The disclaimer should be at the
+     bottom of the page"*. See [Review feedback](#review-feedback).
 5. **Merge the pull request** to approve it. Merging is the signal for production (step ⑦).
 
 You get two emails per run: one when the status comment is created, and one when the run ends (or fails).
@@ -39,6 +41,25 @@ You get two emails per run: one when the status comment is created, and one when
 
 Every step starts from an issue with the label `factory`. Pull requests of developers and changes to the factory
 itself are not regenerated.
+
+## Review feedback
+
+A comment on an open pull request of the factory starts a **revision round**, if it comes from the issue author or a
+maintainer. The factory reacts with 👀, reads the new comment together with the issue, the earlier review, reviews
+and comments on lines of the diff, and decides:
+
+- **Revise.** Steps ② to ⑥ run again on the pull request's branch. The memento check and the memento review check the
+  whole change of the pull request. The revision is a new commit (never a force push), listed in the pull request's
+  **Revisions** section. The factory replies with what it changed, then comments again when the new preview is
+  ready. The issue's status starts again at ①.
+- **Reply.** The comment is a question, asks for something the memento already does, or is unclear: the factory
+  answers on the pull request, and changes nothing.
+- **Hand over.** The comment needs a developer (architecture, security, too big): the issue gets the label
+  `factory:needs-developer`.
+
+A newer comment cancels the round that is running. After 5 rounds on one pull request, the factory hands it to a
+developer. Only a comment in the pull request's conversation starts a round: a review, or a comment on a line of the
+diff, is read with the next one. To stop the rounds, remove the label `factory` from the issue or the pull request.
 
 ## Images, previews and production
 
@@ -128,7 +149,8 @@ gh workflow run shortee-reset -R <owner>/<repo>                                 
 ## Security
 
 - **Who can start it:** only users who can write to the repository can add the label `factory`. Only the comments
-  of the issue author and of maintainers reach Claude Code.
+  of the issue author and of maintainers, on the issue and on its pull request, reach Claude Code, and only theirs
+  start a revision round.
 - **What Claude Code can do:** the jobs that run Claude Code have no GitHub token and can only read the repository.
   The API key is kept out of the commands it runs, which run in a sandbox. Separate jobs check what it wrote (a valid
   decision, a memento change that passes the check) before writing it to the issue or the repository.
