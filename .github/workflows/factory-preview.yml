@@ -284,9 +284,10 @@ jobs:
                 echo
                 echo "For an online preview, set up a preview host, for example [Daytona]($DOCS)."
               } | node .github/factory/pr-section.mjs "$PR" preview Preview
-              # The last step of a run without a preview host: its comment tells the issue that the run is done.
-              node .github/factory/status.mjs --final "$ISSUE" 6 success \
+                node .github/factory/status.mjs "$ISSUE" 6 success \
                 "image \`$ref\` to run locally; pull request #$PR is ready for review"
+                # The factory is done; the run ends with ⑦ waiting for the merge (its comment tells the issue).
+                node .github/factory/status.mjs --final "$ISSUE" 7 waiting "merge pull request #$PR to deploy to production"
             elif [ "$DEPLOY" = success ] && [ -n "$URL" ]; then
               {
                 echo "> 🟢 **Try it online: $URL**"
@@ -297,8 +298,10 @@ jobs:
                 echo
                 local_run
               } | node .github/factory/pr-section.mjs "$PR" preview Preview
-              node .github/factory/status.mjs --final "$ISSUE" 6 success \
+              node .github/factory/status.mjs "$ISSUE" 6 success \
                 "online at $URL; pull request #$PR is ready for review"
+              # The factory is done; the run ends with ⑦ waiting for the merge (its comment tells the issue).
+              node .github/factory/status.mjs --final "$ISSUE" 7 waiting "merge pull request #$PR to deploy to production"
             else
               {
                 echo "> ❌ **The preview on $HOST could not be started.** See [the run]($RUN_URL). The image of the code is ready: run it locally with Docker, then open http://localhost:8080 (Ctrl+C stops it)."

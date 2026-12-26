@@ -12,6 +12,7 @@
 #   .github/factory/review-prompt.md): is it dangerous, unwanted or stupid? When it approves, the factory opens a
 #   pull request on the branch `factory/issue-<number>` and calls factory-regenerate, which regenerates the
 #   code (step ⑤), and factory-preview, which builds the image of the code and tells how to try it (step ⑥).
+#   The run then ends with step ⑦ waiting for the pull request to be merged; factory-production marks the merge.
 #   When Claude Code cannot make the change without a developer, the change fails the check, or the review
 #   escalates it, the factory hands the issue to a developer, as for escalate.
 # - clarify: the factory comments its questions on the issue and adds the label `factory:needs-info`. The next
