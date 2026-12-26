@@ -9,10 +9,8 @@
 # before the session starts, as claude-code-action does for untrusted users. Without it, every command fails.
 #
 # It installs the version of Claude Code that factory.yaml names (tools.claude-code): the binary of that version only,
-# checked against the checksum in Anthropic's manifest of the release. bubblewrap and socat, when the runner lacks them,
-# are cached per runner image, saved before the session starts, so nothing Claude Code runs can change the cache.
-# It prints one line per tool call
-# and message as the session goes (not the contents of files or the output of commands) and Claude Code's last
+# checked against the checksum in Anthropic's manifest of the release. The sandbox tools come from
+# .github/actions/sandbox-tools. It prints one line per tool call and message as the session goes (not the contents of files or the output of commands) and Claude Code's last
 # message in full, and writes the whole session as a JSON array to the file of the output execution_file. It fails
 # when the session ends with an error. A session that ends with success has not necessarily done its work: the
 # steps after it check the result.
@@ -58,9 +56,6 @@ runs:
         {
           echo "claude=$(yq '.tools["claude-code"]' factory.yaml)"
           case "$(uname -m)" in x86_64) echo "platform=linux-x64" ;; aarch64) echo "platform=linux-arm64" ;; esac
-          # The runner image and its version (for example ubuntu26-20261214.36.1), which the cached tools are for: a
-          # new image gets them again, once.
-          echo "image=${ImageOS:-unknown}-${ImageVersion:-unknown}"
         } >> "$GITHUB_OUTPUT"
 
     # The binary of the release for this platform, checked against the checksums of its manifest, as install.sh does,
@@ -110,66 +105,8 @@ runs:
         [[ "$installed" == *"$VERSION"* ]] || { echo "::error::Claude Code is not version $VERSION: $installed."; exit 1; }
         echo "$installed"
 
-    # bubblewrap and socat: the runner image may already have them. The missing ones come as packages unpacked into a
-    # folder on PATH (dpkg itself takes seconds on a runner), cached per runner image.
-    - name: Restore the sandbox tools
-      id: sandbox-cache
-      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.local/share/factory/sandbox
-        key: sandbox-tools-${{ steps.versions.outputs.image }}-${{ steps.versions.outputs.platform }}
-
     - name: Set up the sandbox of Claude Code's commands
-      id: sandbox
-      shell: bash
-      run: |
-        set -euo pipefail
-        dir="$HOME/.local/share/factory/sandbox"
-        export PATH="$dir/usr/bin:$PATH"
-        echo "$dir/usr/bin" >> "$GITHUB_PATH"
-        works() { command -v bwrap > /dev/null && command -v socat > /dev/null && bwrap --version > /dev/null && socat -V > /dev/null; }
-        if ! works; then
-          # Without the cached tools (none, or ones that do not run here): which ones the runner itself lacks.
-          rm -rf "$dir" && hash -r
-          missing=()
-          command -v bwrap > /dev/null || missing+=(bubblewrap)
-          command -v socat > /dev/null || missing+=(socat)
-          if [ "${#missing[@]}" -gt 0 ]; then
-            echo "Unpacking ${missing[*]}."
-            mkdir -p "$dir" "$RUNNER_TEMP/debs"
-            for i in 1 2 3; do
-              sudo apt-get update -qq && (cd "$RUNNER_TEMP/debs" && apt-get download -qq "${missing[@]}") && break
-              echo "apt-get attempt $i failed, retrying..."
-              sleep 5
-            done
-            shopt -s nullglob
-            for deb in "$RUNNER_TEMP"/debs/*.deb; do dpkg-deb -x "$deb" "$dir" || true; done
-            hash -r
-            if works; then
-              echo "save=true" >> "$GITHUB_OUTPUT"
-            else
-              # Not downloaded, or a package that needs a library the runner lacks: install them the usual way.
-              echo "::warning::The unpacked ${missing[*]} do not run; installing them with apt-get."
-              rm -rf "$dir" && hash -r
-              sudo apt-get install -y -qq --no-install-recommends "${missing[@]}" \
-                || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends "${missing[@]}"; }
-            fi
-          fi
-        fi
-        if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
-          sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
-        fi
-        # Fail here, with a clear error, rather than in every command of the session.
-        bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-ipc --unshare-uts --die-with-parent true \
-          || { echo "::error::bubblewrap cannot run on this runner, so Claude Code's commands would all fail."; exit 1; }
-        echo "bubblewrap $(bwrap --version | awk '{print $2}') and socat $(socat -V | awk '/socat version/ {print $3}') work"
-
-    - name: Save the sandbox tools
-      if: steps.sandbox.outputs.save == 'true'
-      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-      with:
-        path: ~/.local/share/factory/sandbox
-        key: sandbox-tools-${{ steps.versions.outputs.image }}-${{ steps.versions.outputs.platform }}
+      uses: ./.github/actions/sandbox-tools
 
     - name: Run Claude Code
       id: run
