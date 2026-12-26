@@ -15,5 +15,6 @@ On `GET /`, the `<html>` element has `lang="en"`.
 `GET /` returns HTTP 200 and a page that shows:
 - a level-1 heading `Shortee`
 - the text `Shortee is an open source URL shortener demo.`
+- below it, the text `Shortee is for demo purposes only and does not retain redirects. They are forgotten every time a new version of Shortee is deployed.`
 
 ***acceptance tests***
