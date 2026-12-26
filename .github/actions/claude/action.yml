@@ -8,7 +8,10 @@
 # unprivileged user namespaces run (Ubuntu 24.04 restricts them with AppArmor), and checks that the sandbox works
 # before the session starts, as claude-code-action does for untrusted users. Without it, every command fails.
 #
-# It installs the version of Claude Code that factory.yaml names (tools.claude-code), prints one line per tool call
+# It installs the version of Claude Code that factory.yaml names (tools.claude-code): the binary of that version only,
+# checked against the checksum in Anthropic's manifest of the release. bubblewrap and socat, when the runner lacks them,
+# are cached per runner image, saved before the session starts, so nothing Claude Code runs can change the cache.
+# It prints one line per tool call
 # and message as the session goes (not the contents of files or the output of commands) and Claude Code's last
 # message in full, and writes the whole session as a JSON array to the file of the output execution_file. It fails
 # when the session ends with an error. A session that ends with success has not necessarily done its work: the
@@ -47,30 +50,126 @@ outputs:
 runs:
   using: composite
   steps:
+    - name: The versions
+      id: versions
+      shell: bash
+      run: |
+        set -euo pipefail
+        {
+          echo "claude=$(yq '.tools["claude-code"]' factory.yaml)"
+          case "$(uname -m)" in x86_64) echo "platform=linux-x64" ;; aarch64) echo "platform=linux-arm64" ;; esac
+          # The runner image and its version (for example ubuntu26-20261214.36.1), which the cached tools are for: a
+          # new image gets them again, once.
+          echo "image=${ImageOS:-unknown}-${ImageVersion:-unknown}"
+        } >> "$GITHUB_OUTPUT"
+
+    # The binary of the release for this platform, checked against the checksums of its manifest, as install.sh does,
+    # without its download of the latest release (install.sh gets that first, then the one asked for). The compressed
+    # binary when zstd is there, else the plain one. If any of it fails (the download addresses are install.sh's, not a
+    # documented API), install.sh itself.
     - name: Install Claude Code
       shell: bash
+      env:
+        VERSION: ${{ steps.versions.outputs.claude }}
+        PLATFORM: ${{ steps.versions.outputs.platform }}
       run: |
         set -euo pipefail
-        version="$(yq '.tools["claude-code"]' factory.yaml)"
-        curl -fsSL https://claude.ai/install.sh | bash -s -- "$version"
+        base=https://downloads.claude.ai/claude-code-releases
+        bin="$HOME/.local/share/factory/claude-$VERSION"
+        get() { curl -fsSL --retry 3 --retry-all-errors "$@"; }
+        sha() { sha256sum "$1" | cut -d' ' -f1; }
+        checksum_of() { get "$base/$VERSION/$1" | jq -r --arg p "$PLATFORM" '.platforms[$p].checksum // empty'; }
+        # Every command checks its own result: set -e does not apply in a function called by if.
+        direct() {
+          local checksum zst
+          checksum="$(checksum_of manifest.json)" || return 1
+          [[ "$checksum" =~ ^[a-f0-9]{64}$ ]] || { echo "No checksum for $PLATFORM in the manifest."; return 1; }
+          mkdir -p "$(dirname "$bin")" || return 1
+          zst=""
+          if command -v zstd > /dev/null; then zst="$(checksum_of manifest.zst.json || true)"; fi
+          if [[ "$zst" =~ ^[a-f0-9]{64}$ ]]; then
+            get -o "$bin.zst" "$base/$VERSION/$PLATFORM/claude.zst" || return 1
+            [ "$(sha "$bin.zst")" = "$zst" ] || { echo "The compressed binary does not match its checksum."; return 1; }
+            zstd -d -q -f "$bin.zst" -o "$bin" || return 1
+            rm -f "$bin.zst"
+          else
+            get -o "$bin" "$base/$VERSION/$PLATFORM/claude" || return 1
+          fi
+          [ "$(sha "$bin")" = "$checksum" ] || { echo "The binary does not match its checksum."; return 1; }
+          chmod +x "$bin" && mkdir -p "$HOME/.local/bin" && ln -sf "$bin" "$HOME/.local/bin/claude"
+        }
+        if direct; then
+          echo "Claude Code $VERSION downloaded."
+        else
+          rm -f "$bin" "$bin.zst"
+          echo "::warning::The direct download of Claude Code $VERSION failed; installing it with install.sh."
+          curl -fsSL https://claude.ai/install.sh | bash -s -- "$VERSION"
+        fi
         echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        installed="$("$HOME/.local/bin/claude" --version)"
+        [[ "$installed" == *"$VERSION"* ]] || { echo "::error::Claude Code is not version $VERSION: $installed."; exit 1; }
+        echo "$installed"
+
+    # bubblewrap and socat: the runner image may already have them. The missing ones come as packages unpacked into a
+    # folder on PATH (dpkg itself takes seconds on a runner), cached per runner image.
+    - name: Restore the sandbox tools
+      id: sandbox-cache
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.local/share/factory/sandbox
+        key: sandbox-tools-${{ steps.versions.outputs.image }}-${{ steps.versions.outputs.platform }}
 
     - name: Set up the sandbox of Claude Code's commands
+      id: sandbox
       shell: bash
       run: |
         set -euo pipefail
-        for i in 1 2 3; do
-          sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends bubblewrap socat && break
-          echo "apt-get attempt $i failed, retrying..."
-          sleep 5
-        done
+        dir="$HOME/.local/share/factory/sandbox"
+        export PATH="$dir/usr/bin:$PATH"
+        echo "$dir/usr/bin" >> "$GITHUB_PATH"
+        works() { command -v bwrap > /dev/null && command -v socat > /dev/null && bwrap --version > /dev/null && socat -V > /dev/null; }
+        if ! works; then
+          # Without the cached tools (none, or ones that do not run here): which ones the runner itself lacks.
+          rm -rf "$dir" && hash -r
+          missing=()
+          command -v bwrap > /dev/null || missing+=(bubblewrap)
+          command -v socat > /dev/null || missing+=(socat)
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "Unpacking ${missing[*]}."
+            mkdir -p "$dir" "$RUNNER_TEMP/debs"
+            for i in 1 2 3; do
+              sudo apt-get update -qq && (cd "$RUNNER_TEMP/debs" && apt-get download -qq "${missing[@]}") && break
+              echo "apt-get attempt $i failed, retrying..."
+              sleep 5
+            done
+            shopt -s nullglob
+            for deb in "$RUNNER_TEMP"/debs/*.deb; do dpkg-deb -x "$deb" "$dir" || true; done
+            hash -r
+            if works; then
+              echo "save=true" >> "$GITHUB_OUTPUT"
+            else
+              # Not downloaded, or a package that needs a library the runner lacks: install them the usual way.
+              echo "::warning::The unpacked ${missing[*]} do not run; installing them with apt-get."
+              rm -rf "$dir" && hash -r
+              sudo apt-get install -y -qq --no-install-recommends "${missing[@]}" \
+                || { sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends "${missing[@]}"; }
+            fi
+          fi
+        fi
         if [ -f /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
           sudo sysctl -q -w kernel.apparmor_restrict_unprivileged_userns=0
         fi
         # Fail here, with a clear error, rather than in every command of the session.
         bwrap --ro-bind / / --dev /dev --proc /proc --unshare-pid --unshare-ipc --unshare-uts --die-with-parent true \
           || { echo "::error::bubblewrap cannot run on this runner, so Claude Code's commands would all fail."; exit 1; }
-        echo "bubblewrap $(bwrap --version | awk '{print $2}') works"
+        echo "bubblewrap $(bwrap --version | awk '{print $2}') and socat $(socat -V | awk '/socat version/ {print $3}') work"
+
+    - name: Save the sandbox tools
+      if: steps.sandbox.outputs.save == 'true'
+      uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: ~/.local/share/factory/sandbox
+        key: sandbox-tools-${{ steps.versions.outputs.image }}-${{ steps.versions.outputs.platform }}
 
     - name: Run Claude Code
       id: run
@@ -78,6 +177,8 @@ runs:
       env:
         ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
         CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+        # The version of factory.yaml, not a newer one.
+        DISABLE_AUTOUPDATER: "1"
         PROMPT: ${{ inputs.prompt }}
         MODEL: ${{ inputs.model }}
         MAX_TURNS: ${{ inputs.max-turns }}
