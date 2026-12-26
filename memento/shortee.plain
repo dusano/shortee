@@ -1,5 +1,5 @@
 ---
-description: Shortee URL shortener - home page form that creates short URLs and the result panel to copy them, the /<alias> redirect, and the number of short URLs created.
+description: Shortee URL shortener - home page form that creates short URLs and the result panel to copy them, and the /<alias> redirect.
 imports:
   - shortee-stack
 base:
@@ -56,10 +56,3 @@ Below the success :Alert:, :ResultArea: shows two entries, separated by horizont
 
 # redirect-alias
 `GET /<alias>` for a :ShortUrl: returns HTTP 308 with the `Location` header set to its `url`; when no :ShortUrl: has that alias, it returns the same HTTP 404 `Page not found` page as any unknown path.
-
-# short-url-count
-The home page shows, as a line of plain text between the hero and :ShortenForm:, `<n> short URLs created`, where `<n>` is the number of stored :ShortUrl: items.
-- When `<n>` is 1, the line is `1 short URL created`; when `<n>` is 0, it is `0 short URLs created`.
-- `<n>` is written in digits without thousands separators.
-- The line is also shown after a successful or a rejected submission; after a successful one, `<n>` includes the new :ShortUrl:.
-- An open page does not update `<n>` by itself.
