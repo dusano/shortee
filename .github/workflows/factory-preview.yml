@@ -51,6 +51,9 @@ on:
       image:
         description: The image, by digest (image@sha256:…)
         value: ${{ jobs.push.outputs.image }}@${{ jobs.push.outputs.digest }}
+      url:
+        description: The address of the preview, when the preview host runs it
+        value: ${{ jobs.deploy.outputs.url }}
     secrets:
       DAYTONA_API_KEY:
         description: For the preview host daytona
