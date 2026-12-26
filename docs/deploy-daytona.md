@@ -35,13 +35,16 @@ keeps it.
 3. **Store the key** as a secret of your repository. The command asks for the value:
 
    ```sh
-   gh secret set DAYTONA_API_KEY
+   gh secret set DAYTONA_API_KEY -R <owner>/<repo>
    ```
+
+   `-R` names your repository. Without it, `gh` picks one from the folder you are in, and in a clone of a fork that
+   can be the original repository.
 
 4. **Choose Daytona as the preview host:**
 
    ```sh
-   gh variable set PREVIEW_HOST --body daytona
+   gh variable set PREVIEW_HOST -R <owner>/<repo> --body daytona
    ```
 
 5. **Make the image public**, if it is not yet. Daytona pulls it from the GitHub Container Registry without a login.
@@ -50,7 +53,7 @@ keeps it.
    already.
 
 The next `factory` issue gets an online preview. To go back to local images only, remove the variable:
-`gh variable delete PREVIEW_HOST`.
+`gh variable delete PREVIEW_HOST -R <owner>/<repo>`.
 
 ## Limits and costs
 

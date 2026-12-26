@@ -15,7 +15,8 @@
 # (.github/actions/progress-uploader), and the job start, next to it, shows them in the section `Regeneration`.
 #
 # It runs only from the workflow factory-issue, for the pull request of an issue with the label `factory`: every
-# step of the factory starts from such an issue. The repository also changes without the factory (pull requests of
+# step of the factory starts from such an issue. (And from shortee-reset, which regenerates the memento of the main
+# branch for the baseline of production, with no pull request and no issue.) The repository also changes without the factory (pull requests of
 # developers, changes to the factory itself), and those are not regenerated.
 name: factory-regenerate
 
@@ -23,17 +24,17 @@ on:
   workflow_call:
     inputs:
       ref:
-        description: Branch to regenerate
+        description: Branch (or commit) to regenerate
         type: string
         required: true
       pr:
-        description: Pull request of the branch
+        description: Pull request of the branch (none for shortee-reset)
         type: string
-        required: true
+        default: ""
       issue:
-        description: Issue of the run, which shows its status
+        description: Issue of the run, which shows its status (none for shortee-reset)
         type: string
-        required: true
+        default: ""
     outputs:
       commit:
         description: The commit of the memento that was regenerated (the artifact is code-<commit>)
@@ -66,10 +67,12 @@ jobs:
         with:
           sparse-checkout: .github/factory
       - name: Status
+        if: inputs.issue != ''
         env:
           ISSUE: ${{ inputs.issue }}
         run: node .github/factory/status.mjs "$ISSUE" 5 started "the code is being regenerated"
       - name: Show the regeneration live in the pull request
+        if: inputs.pr != ''
         env:
           PR: ${{ inputs.pr }}
         run: node .github/factory/regeneration-watch.mjs "$PR"
@@ -237,7 +240,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/factory
-      - env:
+      - name: Status
+        if: inputs.issue != ''
+        env:
           GH_TOKEN: ${{ github.token }}
           RESULT: ${{ needs.regenerate.result }}
           STATUS: ${{ inputs.issue }}
@@ -254,6 +259,7 @@ jobs:
             *) node .github/factory/status.mjs "$STATUS" 5 failure "see the run" ;;
           esac
       - name: Show the regeneration in the pull request
+        if: inputs.pr != ''
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ inputs.pr }}
