@@ -68,7 +68,10 @@ jobs:
             echo "### The baseline of Shortee is \`$commit\`"
             echo
             echo "$(git log -1 --format='%s' HEAD)"
-            [ -n "$previous" ] && echo && echo "It was \`${previous:0:7}\`."
+            if [ -n "$previous" ]; then
+              echo
+              echo "It was \`${previous:0:7}\`."
+            fi
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
   reset:
@@ -85,6 +88,16 @@ jobs:
       GH_REPO: ${{ github.repository }}
       MAIN: ${{ github.event.repository.default_branch }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 0
+
+      - name: Check the baseline
+        run: |
+          git rev-parse --verify --quiet "refs/tags/$TAG" > /dev/null \
+            || { echo "::error::There is no baseline (the tag $TAG). Run shortee-reset with action mark-baseline first."; exit 1; }
+
       - name: Cancel the factory runs that are still going
         run: |
           set -uo pipefail
@@ -94,17 +107,10 @@ jobs:
             done
           done
 
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ github.event.repository.default_branch }}
-          fetch-depth: 0
-
       - name: Restore the memento
         id: memento
         run: |
           set -euo pipefail
-          git rev-parse --verify --quiet "refs/tags/$TAG" > /dev/null \
-            || { echo "::error::There is no baseline (the tag $TAG). Run shortee-reset with action mark-baseline first."; exit 1; }
           baseline="$(git rev-parse --short "refs/tags/$TAG")"
           echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
           git rm -r -q --ignore-unmatch memento
