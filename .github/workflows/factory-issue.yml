@@ -834,7 +834,8 @@ jobs:
             echo
             echo "Comment on this pull request, or on issue #${ISSUE}, to have the factory revise the memento change or answer a question."
             echo
-            echo "Closes #${ISSUE}"
+            # Not "Closes": the person who asked closes the issue, once they have tried the change live.
+            echo "Issue #${ISSUE}"
             echo
             echo "<!-- factory-issue: ${ISSUE} -->"
           } > "$RUNNER_TEMP/factory/pr.md"

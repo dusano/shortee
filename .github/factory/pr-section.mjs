@@ -1,6 +1,7 @@
 // Writes one section of the text of a pull request, between <!-- factory:<name> --> and <!-- /factory:<name> -->, and
-// leaves the rest of the text as it is. A section that is not there yet goes before the line `Closes #<n>`, under a
-// heading of its own. The content comes from stdin. With --append, it goes after the content the section has.
+// leaves the rest of the text as it is. A section that is not there yet goes before the line `Issue #<n>` (or
+// `Closes #<n>` in pull requests opened before the factory stopped closing issues), under a heading of its own. The
+// content comes from stdin. With --append, it goes after the content the section has.
 //
 // Usage: node pr-section.mjs [--append] <pull request> <name> <heading>   (content on stdin)
 //        or import { writeSection } from it.
@@ -33,8 +34,8 @@ export function replaceSection(body, name, heading, content, { append = false } 
   const block = `${open}\n${content}\n${close}`;
   if (found) return body.slice(0, start) + block + body.slice(end + close.length);
   const section = `## ${heading}\n\n${block}\n\n`;
-  const closes = body.search(/^Closes #\d+/m);
-  if (closes !== -1) return body.slice(0, closes) + section + body.slice(closes);
+  const issueLine = body.search(/^(Issue|Closes) #\d+/m);
+  if (issueLine !== -1) return body.slice(0, issueLine) + section + body.slice(issueLine);
   return `${body.trimEnd()}\n\n${section}`.trimEnd();
 }
 
