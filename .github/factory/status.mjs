@@ -15,12 +15,20 @@
 // created: the status comment starts with the context of the issue (its title, author and description) above the
 // list of steps, and the final comment gives the outcome of every step that ran.
 //
-// Usage: node status.mjs [--final] [--if-exists] <number> <step 1-7> <started|success|failure|skipped|waiting|escalated> [note]
+// With --detail <line> (repeated), the step gets indented lines under it, such as the modules of a regeneration; a
+// later status of the same step without them removes them. The final comment shows them too.
+//
+// Usage: node status.mjs [--final] [--if-exists] [--detail <line> ...] <number> <step 1-7> <started|success|failure|skipped|waiting|escalated> [note]
 // Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_RUN_ID.
 
 const args = process.argv.slice(2);
 const flags = new Set();
-while (args[0]?.startsWith('--')) flags.add(args.shift());
+const details = [];
+while (args[0]?.startsWith('--')) {
+  const flag = args.shift();
+  if (flag === '--detail') details.push(String(args.shift() ?? '').replace(/[\r\n]+/g, ' ').slice(0, 300));
+  else flags.add(flag);
+}
 const final = flags.has('--final');
 const ifExists = flags.has('--if-exists');
 const [number, stepArg, state, note = ''] = args;
@@ -64,9 +72,12 @@ const render = (steps, item) =>
     `<!-- factory-state ${JSON.stringify(steps)} -->`,
     ...context(item),
     '',
-    ...steps.map((s, i) => {
+    ...steps.flatMap((s, i) => {
       const detail = [s.note, s.run ? `[run](${s.run})` : ''].filter(Boolean).join(' · ');
-      return `${ICONS[s.state]} ${MARKS[i]} ${STEPS[i]}${detail ? ` — ${detail}` : ''}`;
+      return [
+        `${ICONS[s.state]} ${MARKS[i]} ${STEPS[i]}${detail ? ` — ${detail}` : ''}`,
+        ...(s.details ?? []).slice(0, 30).map((line) => `&emsp;&emsp;${line}`),
+      ];
     }),
   ].join('\n');
 
@@ -106,7 +117,14 @@ function endEmail(item, steps) {
     '',
     `${kind} by @${item.user?.login ?? 'someone'}.`,
     '',
-    ...steps.flatMap((s, i) => (s.state === 'pending' ? [] : [`${ICONS[s.state]} ${MARKS[i]} ${STEPS[i]}${s.note ? ` — ${s.note}` : ''}  `])),
+    ...steps.flatMap((s, i) =>
+      s.state === 'pending'
+        ? []
+        : [
+            `${ICONS[s.state]} ${MARKS[i]} ${STEPS[i]}${s.note ? ` — ${s.note}` : ''}  `,
+            ...(s.details ?? []).slice(0, 30).map((line) => `&emsp;&emsp;${line}  `),
+          ],
+    ),
     '',
     `[See the run](${runUrl})`,
   ].join('\n');
@@ -124,7 +142,7 @@ try {
   // A status written with fewer steps (an older version of the factory) gets the missing ones as pending.
   steps = fresh.map((empty, i) => steps[i] ?? empty);
   if (step === 1 && state === 'started') steps = fresh;
-  steps[step - 1] = { state, note, run: runUrl };
+  steps[step - 1] = { state, note, run: runUrl, ...(details.length ? { details } : {}) };
 
   const item = await api(`/issues/${number}`);
   const body = render(steps, item);
