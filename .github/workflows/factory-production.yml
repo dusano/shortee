@@ -1,0 +1,267 @@
+# Step ⑦ of the factory: production. A factory run ends with ⑦ waiting until it is shipped: the starter of the issue
+# adds the label factory:ship (factory-issue calls this workflow with the pull request), or a maintainer merges the
+# pull request (a push to main, which starts this workflow). Either is the approval, after the review of the memento
+# and the preview. This workflow takes the image that ⑥ previewed for the pull request and deploys it to the production
+# host (the repository variable PRODUCTION_HOST: railway, see docs/deploy-railway.md). With no production host set up,
+# it tells the issue what to deploy: the image, by digest, and how to run it.
+#
+# The image is the one the pull request was previewed with, by digest: production runs exactly the code that was
+# reviewed. It is the code of main only if it was regenerated from the memento that is now on main: the image's label
+# org.opencontainers.image.revision is the commit of the memento it was regenerated from, which must be the last commit
+# of the pull request, and main's memento must be that commit's (another merge in between would change it). When
+# shipping, these are checked before the merge: a pull request that fails them is not merged, and the issue is told why.
+#
+# (The event pull_request is not used: for the pull requests of the factory, which the workflow token opens, GitHub
+# asks for an approval first.) A pull request closed without merging is not seen here; shortee-reset marks the ones it
+# closes.
+name: factory-production
+run-name: "factory: production of ${{ github.sha }}"
+
+on:
+  push:
+    branches: [main]
+  workflow_call:
+    inputs:
+      pr:
+        description: The pull request of the factory to merge and deploy (factory:ship)
+        type: string
+        required: true
+      shipper:
+        description: Who shipped it (the starter of the issue)
+        type: string
+        required: true
+
+# One at a time, in the order of the merges. A call from factory-issue holds this group in its calling job instead.
+concurrency:
+  group: ${{ github.event_name == 'push' && 'factory-production' || format('factory-production-call-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pull-requests: read
+  issues: write
+
+jobs:
+  # Which factory pull request was merged (or is to be merged), and which image it was previewed with.
+  merge:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # to merge, when shipping
+      pull-requests: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SHIP_PR: ${{ inputs.pr }}
+      SHIPPER: ${{ inputs.shipper }}
+    steps:
+      - name: Find the pull request of the factory
+        id: pr
+        run: |
+          set -euo pipefail
+          if [ -n "$SHIP_PR" ]; then
+            pr="$(gh api "repos/$GH_REPO/pulls/$SHIP_PR")"
+            [ "$(jq -r .state <<<"$pr")" = open ] || { echo "::error::Pull request #$SHIP_PR is not open."; exit 1; }
+            by="$SHIPPER"
+            commit=""
+          else
+            # The pull request whose merge made this commit, if it is one of the factory (a branch factory/…).
+            pr="$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA/pulls" | jq -c --arg c "$GITHUB_SHA" \
+              '[.[] | select(.merged_at != null and .merge_commit_sha == $c and (.head.ref | startswith("factory/")))][0] // empty')"
+            if [ -z "$pr" ]; then
+              echo "Commit ${GITHUB_SHA:0:7} is not the merge of a factory pull request: nothing to deploy."
+              exit 0
+            fi
+            # The list of pull requests of a commit has no merged_by; the pull request itself has it.
+            by="$(gh api "repos/$GH_REPO/pulls/$(jq -r .number <<<"$pr")" --jq '.merged_by.login // "someone"')"
+            commit="$GITHUB_SHA"
+          fi
+          number="$(jq -r .number <<<"$pr")"
+          # The factory writes the issue of the run into the pull request.
+          issue="$(jq -r '.body // ""' <<<"$pr" | sed -n 's/.*<!-- factory-issue: \([0-9]*\) -->.*/\1/p' | head -1)"
+          echo "Pull request #$number (issue #${issue:-?}), ${SHIP_PR:+shipped}${SHIP_PR:-merged} by @$by."
+          {
+            echo "number=$number"
+            echo "issue=$issue"
+            echo "by=$by"
+            echo "head=$(jq -r .head.sha <<<"$pr")"
+            echo "base=$(jq -r .base.ref <<<"$pr")"
+            echo "commit=$commit"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Find the image of the pull request
+        id: image
+        if: steps.pr.outputs.number != ''
+        env:
+          PR: ${{ steps.pr.outputs.number }}
+          HEAD: ${{ steps.pr.outputs.head }}
+          BASE: ${{ steps.pr.outputs.base }}
+          COMMIT: ${{ steps.pr.outputs.commit }}
+        run: |
+          set -euo pipefail
+          image="ghcr.io/$(tr "[:upper:]" "[:lower:]" <<<"$GH_REPO")"
+          fail() { echo "::error::$1"; echo "problem=$1" >> "$GITHUB_OUTPUT"; exit 0; }
+          # The tag pr-<number> is the last image previewed for the pull request; it is taken by digest.
+          raw="$(docker buildx imagetools inspect --raw "$image:pr-$PR" 2>/dev/null)" \
+            || fail "pull request #$PR has no image \`$image:pr-$PR\`"
+          digest="sha256:$(printf '%s' "$raw" | sha256sum | cut -d' ' -f1)"
+          platforms="$(jq -r '[.manifests[]?.platform | select(.os != "unknown") | "\(.os)/\(.architecture)"] | join(", ")' <<<"$raw")"
+          revision="$(docker buildx imagetools inspect "$image@$digest" --format '{{json .Image}}' \
+            | jq -r '(if has("linux/amd64") then .["linux/amd64"] else . end).config.Labels["org.opencontainers.image.revision"] // empty')"
+          echo "Image $image@$digest ($platforms), regenerated from the memento at ${revision:-?}."
+          [ "$revision" = "$HEAD" ] \
+            || fail "the preview of pull request #$PR is of \`${revision:0:7}\`, not of its last commit \`${HEAD:0:7}\`: wait until the preview of the last revision is ready"
+          memento() { gh api "repos/$GH_REPO/contents/?ref=$1" --jq '.[] | select(.path == "memento") | .sha'; }
+          if [ -n "$COMMIT" ]; then
+            [ "$(memento "$COMMIT")" = "$(memento "$HEAD")" ] \
+              || fail "the memento on main at \`${COMMIT:0:7}\` is not the one the image of pull request #$PR was regenerated from"
+          else
+            # Not merged yet: the merge keeps the memento of the pull request only if main's memento has not changed
+            # since the pull request started from it.
+            from="$(gh api "repos/$GH_REPO/compare/$BASE...$HEAD" --jq .merge_base_commit.sha)"
+            [ "$(memento "$BASE")" = "$(memento "$from")" ] \
+              || fail "the memento on $BASE changed after pull request #$PR started; a developer has to bring the pull request up to date"
+          fi
+          {
+            echo "ref=$image@$digest"
+            echo "platforms=$platforms"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.pr.outputs.number != ''
+        with:
+          sparse-checkout: .github/factory
+          persist-credentials: false
+
+      # factory:ship: the checks passed, so the pull request is merged now (only if its last commit is still the one
+      # that was checked). A ship that cannot go ahead removes the label and tells the issue why.
+      - name: Merge the pull request
+        id: merge
+        if: steps.pr.outputs.number != '' && env.SHIP_PR != ''
+        env:
+          PR: ${{ steps.pr.outputs.number }}
+          ISSUE: ${{ steps.pr.outputs.issue }}
+          HEAD: ${{ steps.pr.outputs.head }}
+          REF: ${{ steps.image.outputs.ref }}
+          PROBLEM: ${{ steps.image.outputs.problem }}
+        run: |
+          set -uo pipefail
+          refuse() {
+            gh api -X DELETE "repos/$GH_REPO/issues/$ISSUE/labels/factory%3Aship" > /dev/null 2>&1 || true
+            gh issue comment "$ISSUE" --body "🚫 **Not shipped.** $1"
+            echo "::notice::Not shipped: $1"
+            exit 0
+          }
+          [ -n "$REF" ] || refuse "The factory did not merge pull request #$PR: $PROBLEM."
+          commit="$(gh api -X PUT "repos/$GH_REPO/pulls/$PR/merge" -f merge_method=merge -f sha="$HEAD" \
+            -f commit_title="Merge pull request #$PR from $GH_REPO:factory/issue-$ISSUE" \
+            -f commit_message="Shipped by $SHIPPER with the label factory:ship on #$ISSUE." --jq .sha 2>&1)" \
+            || refuse "The factory could not merge pull request #$PR: $commit"
+          echo "Merged pull request #$PR as $commit."
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+
+      - name: Status
+        id: status
+        if: steps.pr.outputs.number != '' && (env.SHIP_PR == '' || steps.merge.outputs.commit != '')
+        env:
+          ISSUE: ${{ steps.pr.outputs.issue }}
+          PR: ${{ steps.pr.outputs.number }}
+          BY: ${{ steps.pr.outputs.by }}
+          COMMIT: ${{ steps.pr.outputs.commit || steps.merge.outputs.commit }}
+          HOST: ${{ vars.PRODUCTION_HOST }}
+          REF: ${{ steps.image.outputs.ref }}
+          PLATFORMS: ${{ steps.image.outputs.platforms }}
+          PROBLEM: ${{ steps.image.outputs.problem }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          if [ -n "$SHIP_PR" ]; then
+            merged="shipped by $BY: pull request #$PR merged as \`${COMMIT:0:7}\`"
+          else
+            merged="pull request #$PR merged by $BY as \`${COMMIT:0:7}\`"
+          fi
+          echo "merged=$merged" >> "$GITHUB_OUTPUT"
+          echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
+          # The status is on the issue of the run; a pull request with no issue gets the comment itself.
+          target="${ISSUE:-$PR}"
+          if [ -z "$REF" ]; then
+            node .github/factory/status.mjs --if-exists "$target" 7 failure "$merged; no image to deploy: $PROBLEM"
+            exit 0
+          fi
+          if [ -n "$HOST" ]; then
+            # The job deploy goes on.
+            node .github/factory/status.mjs --if-exists "$target" 7 started "$merged; deploying to $HOST"
+            exit 0
+          fi
+          node .github/factory/status.mjs --if-exists "$target" 7 skipped \
+            "$merged; not deployed: no production host is set up (the comment below says what to deploy)"
+          # A comment of its own, so that whoever follows the issue hears of it.
+          gh issue comment "$target" --body-file - <<EOF
+          ⚫ **Not deployed: no production host is set up.** Pull request #$PR is merged into main as \`${COMMIT:0:7}\`; to put it in production, deploy this image yourself:
+
+          - **Image:** \`$REF\` (public, for $PLATFORMS). It is the image the pull request was previewed with, regenerated from the memento that is now on main.
+          - **Settings:** the app listens on the port in \`PORT\`, and \`APP_BASE_URL\` is its public address (for the short URLs it gives).
+          - **One instance, always running:** the app keeps its data in memory, so a restart or a second instance loses it.
+
+          \`\`\`sh
+          docker run -d --restart unless-stopped --init -p 8080:8080 -e PORT=8080 -e APP_BASE_URL=https://example.com $REF
+          \`\`\`
+
+          <sub>[The run]($RUN_URL)</sub>
+          EOF
+    outputs:
+      number: ${{ steps.pr.outputs.number }}
+      issue: ${{ steps.pr.outputs.issue }}
+      merged: ${{ steps.status.outputs.merged }}
+      commit: ${{ steps.status.outputs.commit }}
+      ref: ${{ steps.status.outputs.commit != '' && steps.image.outputs.ref || '' }}
+
+  # Deploys the image to the production host. Only this job has the host's secret; it runs none of the code.
+  deploy:
+    needs: merge
+    if: needs.merge.outputs.ref != '' && vars.PRODUCTION_HOST != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ steps.railway.outputs.url }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: |
+            .github/actions
+            .github/factory
+          persist-credentials: false
+
+      - name: Check the production host
+        env:
+          HOST: ${{ vars.PRODUCTION_HOST }}
+        run: |
+          [ "$HOST" = railway ] || { echo "::error::Unknown production host '$HOST' (the repository variable PRODUCTION_HOST). Known: railway."; exit 1; }
+
+      - name: Deploy to Railway
+        id: railway
+        if: vars.PRODUCTION_HOST == 'railway'
+        uses: ./.github/actions/deploy-railway
+        with:
+          token: ${{ secrets.RAILWAY_TOKEN }}
+          image: ${{ needs.merge.outputs.ref }}
+          service: ${{ vars.PRODUCTION_SERVICE }}
+          url: ${{ vars.PRODUCTION_URL }}
+
+      - name: Status
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET: ${{ needs.merge.outputs.issue || needs.merge.outputs.number }}
+          MERGED: ${{ needs.merge.outputs.merged }}
+          HOST: ${{ vars.PRODUCTION_HOST }}
+          URL: ${{ steps.railway.outputs.url }}
+          OK: ${{ steps.railway.outcome == 'success' }}
+        run: |
+          if [ "$OK" = true ]; then
+            # --final: a comment of its own, so that whoever follows the issue hears that it is live.
+            node .github/factory/status.mjs --final --if-exists "$TARGET" 7 success "live at $URL; $MERGED"
+          else
+            node .github/factory/status.mjs --if-exists "$TARGET" 7 failure "$MERGED; the deployment to $HOST failed; see the run"
+          fi

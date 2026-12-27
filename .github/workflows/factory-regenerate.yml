@@ -1,0 +1,279 @@
+# Step ⑤ of the factory: regenerates the code from the memento.
+#
+# Claude Code regenerates the code of the top module of factory.yaml with the rs-toolkit regeneration engine
+# (the `regenerate` skill). The factory does not take its word for the result: it checks that no tracked file
+# changed, and runs the unit tests and the conformance tests itself, with the scripts of memento/test_scripts.
+#
+# The regenerated code is not committed (src/ is in .gitignore). It is kept as the artifact
+# `code-<commit>` of the run, named after the commit of the memento, and the record of the regeneration (its
+# plan, the checked requirements and the conformance tests) as the artifact `regeneration-<commit>`. Later steps
+# find the code by that name, so what is deployed is the code that was tested here. They take it only from a
+# successful run: the job regenerate can upload artifacts while Claude Code runs (the progress), so the artifacts of
+# a failed run are not trusted.
+#
+# The pull request shows the regeneration live: the job regenerate uploads its progress as artifacts `progress-NNN`
+# (.github/actions/progress-uploader), and the job start, next to it, shows them in the section `Regeneration`.
+#
+# It runs only from the workflow factory-issue, for the pull request of an issue with the label `factory:build`: every
+# step of the factory starts from such an issue. (And from shortee-reset, which regenerates the memento of the main
+# branch for the baseline of production, with no pull request and no issue.) The repository also changes without the factory (pull requests of
+# developers, changes to the factory itself), and those are not regenerated.
+name: factory-regenerate
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: Branch (or commit) to regenerate
+        type: string
+        required: true
+      pr:
+        description: Pull request of the branch (none for shortee-reset)
+        type: string
+        default: ""
+      issue:
+        description: Issue of the run, which shows its status (none for shortee-reset)
+        type: string
+        default: ""
+    outputs:
+      commit:
+        description: The commit of the memento that was regenerated (the artifact is code-<commit>)
+        value: ${{ jobs.regenerate.outputs.commit }}
+      code-artifact-id:
+        description: The id of the artifact code-<commit>, which later steps download (not its name)
+        value: ${{ jobs.regenerate.outputs.code_artifact_id }}
+      code-hash:
+        description: The hash of the code that the tests passed, which later steps check
+        value: ${{ jobs.regenerate.outputs.code_hash }}
+
+permissions:
+  contents: read
+
+jobs:
+  # Runs next to the job regenerate: the status of the issue, and the section `Regeneration` of the pull request, live
+  # while the code is regenerated (.github/factory/regeneration-watch.mjs). The job regenerate cannot write to the pull
+  # request itself: it has no token.
+  start:
+    runs-on: ubuntu-latest
+    timeout-minutes: 140
+    permissions:
+      issues: write
+      pull-requests: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/factory
+      - name: Status
+        if: inputs.issue != ''
+        env:
+          ISSUE: ${{ inputs.issue }}
+        run: node .github/factory/status.mjs "$ISSUE" 5 started "the code is being regenerated"
+      - name: Show the regeneration live in the pull request and on the issue
+        if: inputs.pr != ''
+        env:
+          PR: ${{ inputs.pr }}
+          ISSUE: ${{ inputs.issue }}
+        run: node .github/factory/regeneration-watch.mjs "$PR" "$ISSUE"
+
+  # Claude Code runs commands here (it installs packages and runs tests), so this job only reads the repository and
+  # has no credentials for it. The checks after Claude Code use the factory's own copy of the test scripts.
+  regenerate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    concurrency:
+      group: factory-regenerate-${{ inputs.ref }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - id: setup
+        uses: ./.github/actions/factory-setup
+
+      - name: Remember the commit and keep the test scripts
+        id: commit
+        run: |
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          mkdir -p "$RUNNER_TEMP/test_scripts"
+          cp memento/test_scripts/*.sh "$RUNNER_TEMP/test_scripts/"
+          cp .github/factory/regeneration-summary.mjs "$RUNNER_TEMP/"
+
+      # Uploads the progress as artifacts progress-NNN while Claude Code runs, for the job start to show.
+      - name: Upload the progress
+        uses: ./.github/actions/progress-uploader
+        with:
+          files: |
+            ${{ runner.temp }}/claude-progress.json
+            ${{ github.workspace }}/memento/.rs-toolkit/regeneration-plan.md
+
+      - name: Regenerate with Claude Code
+        id: claude
+        uses: ./.github/actions/claude
+        with:
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          progress-file: ${{ runner.temp }}/claude-progress.json
+          prompt: |
+            You are the regeneration step of a regenerative software factory, running in CI. There is no user to
+            answer questions: never ask one.
+
+            Use the `regenerate` skill to regenerate `${{ steps.setup.outputs.spec }}` with the rs-toolkit
+            regeneration engine (codeplain is not installed: do not ask which engine to use). The factory pins the
+            version of rs-toolkit: skip the check `check-rs-toolkit-version`. Work from the folder of that module,
+            where its config.yaml is: the working files go to `memento/plain_module/` and `memento/.rs-toolkit/`,
+            and the final copy goes to the build-dest of config.yaml (`src/` at the root of the repository, which
+            is empty).
+
+            Change no file that git tracks: the specs are the source of truth, and generated code is never fixed
+            by changing them. Run no git command that changes the repository. When the specs contradict each other
+            or cannot be implemented, stop and explain why in your last message.
+          model: ${{ vars.FACTORY_MODEL || 'claude-opus-5-6' }}
+          max-turns: 500
+          allowed-tools: "Read,Write,Edit,Glob,Grep,Skill,TodoWrite,Bash"
+          disallowed-tools: "Bash(git push:*),Bash(git commit:*),Bash(git reset:*),Bash(git checkout:*),Bash(git restore:*),Bash(git stash:*),Bash(git clean:*),Bash(gh:*)"
+
+      # The factory does not take the agent's word for it: it checks the repository and runs the tests itself. When a
+      # check fails, the last message of Claude Code (in the step above) usually says why.
+      - name: Check the repository
+        run: |
+          set -euo pipefail
+          changed="$(git status --porcelain --untracked-files=no)"
+          [ -z "$changed" ] || { echo "::error::The regeneration changed files that git tracks:"; echo "$changed"; exit 1; }
+          [ -f src/package.json ] || { echo "::error::The regeneration left no src/package.json."; exit 1; }
+          [ -d memento/plain_module/tests ] || { echo "::error::The regeneration wrote no conformance tests."; exit 1; }
+
+      # The tests do not need what an install or a build leaves in src/ (they copy the code to folders of their own).
+      - name: Clean the code
+        run: rm -rf src/node_modules src/dist
+
+      # The code as the tests get it. It is checked again before the upload: a process that Claude Code left behind
+      # could change it in between. (The command is in this file, which Claude Code cannot change.)
+      - name: Freeze the code
+        id: freeze
+        working-directory: src
+        run: |
+          set -euo pipefail
+          hash="$(find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d" " -f1)"
+          echo "Code hash: $hash"
+          echo "hash=$hash" >> "$GITHUB_OUTPUT"
+
+      - name: Unit tests
+        id: unit
+        run: |
+          set -uo pipefail
+          bash "$RUNNER_TEMP/test_scripts/run_unittests_node.sh" src 2>&1 | tee "$RUNNER_TEMP/unit.log"
+          code="${PIPESTATUS[0]}"
+          echo "passed=$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/unit.log" | grep -oE 'Tests +[0-9]+ passed' | tail -n 1 | grep -oE '[0-9]+')" >> "$GITHUB_OUTPUT"
+          exit "$code"
+
+      - name: Conformance tests
+        id: conformance
+        run: |
+          set -uo pipefail
+          bash "$RUNNER_TEMP/test_scripts/prepare_environment_node.sh" src || exit 1
+          bash "$RUNNER_TEMP/test_scripts/run_conformance_tests_node.sh" src memento/plain_module/tests 2>&1 | tee "$RUNNER_TEMP/conformance.log"
+          code="${PIPESTATUS[0]}"
+          echo "passed=$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/conformance.log" | grep -oE 'Tests +[0-9]+ passed' | tail -n 1 | grep -oE '[0-9]+')" >> "$GITHUB_OUTPUT"
+          exit "$code"
+
+      # For the section `Regeneration` of the pull request, also when the regeneration failed.
+      - name: Summarize the regeneration
+        id: summary
+        if: always() && steps.commit.outcome == 'success'
+        env:
+          SPEC: ${{ steps.setup.outputs.spec }}
+          EXECUTION: ${{ steps.claude.outputs.execution_file }}
+        run: |
+          summary="$(node "$RUNNER_TEMP/regeneration-summary.mjs" "$SPEC" memento/.rs-toolkit/regeneration-plan.md "$EXECUTION")"
+          echo "$summary"
+          echo "json=$summary" >> "$GITHUB_OUTPUT"
+
+      - name: Check that the code is the tested code
+        working-directory: src
+        env:
+          FROZEN: ${{ steps.freeze.outputs.hash }}
+        run: |
+          set -euo pipefail
+          hash="$(find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d" " -f1)"
+          [ "$hash" = "$FROZEN" ] || { echo "::error::The code changed after the tests ($FROZEN, now $hash): it is not uploaded."; exit 1; }
+          echo "The code is the tested code ($hash)."
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: code
+        with:
+          name: code-${{ steps.commit.outputs.sha }}
+          path: src
+          include-hidden-files: true
+          if-no-files-found: error
+
+      # The record of the regeneration: its plan, the checked requirements and the conformance tests.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always() && steps.commit.outcome == 'success'
+        with:
+          name: regeneration-${{ steps.commit.outputs.sha }}
+          include-hidden-files: true
+          path: |
+            memento/.rs-toolkit
+            memento/plain_module/tests
+          if-no-files-found: ignore
+    outputs:
+      commit: ${{ steps.commit.outputs.sha }}
+      code_artifact_id: ${{ steps.code.outputs.artifact-id }}
+      code_hash: ${{ steps.freeze.outputs.hash }}
+      unit: ${{ steps.unit.outputs.passed }}
+      conformance: ${{ steps.conformance.outputs.passed }}
+      summary: ${{ steps.summary.outputs.json }}
+
+  report:
+    needs: [start, regenerate]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/factory
+      - name: Status
+        if: inputs.issue != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.regenerate.result }}
+          STATUS: ${{ inputs.issue }}
+          SHA: ${{ needs.regenerate.outputs.commit }}
+          PR: ${{ inputs.pr }}
+          UNIT: ${{ needs.regenerate.outputs.unit }}
+          CONFORMANCE: ${{ needs.regenerate.outputs.conformance }}
+          SUMMARY: ${{ needs.regenerate.outputs.summary }}
+        run: |
+          # The regenerated modules stay under ⑤ (their names and functional specs come from plain-parser).
+          details=()
+          while IFS= read -r line; do
+            [ -n "$line" ] && details+=(--detail "$line")
+          done < <(jq -r '.modules[]? | "\({"done": "✅", "failed": "❌", "todo": "⚪", "in progress": "🟡", "retrying": "🟡"}[.status] // "❔") `\(.name)`: \(.specs) functional specs, \(.status)"' <<<"${SUMMARY:-null}" 2>/dev/null)
+          case "$RESULT" in
+            success)
+              note="code of ${SHA:0:7}: ${UNIT:-?} unit tests and ${CONFORMANCE:-?} conformance tests pass"
+              node .github/factory/status.mjs "${details[@]}" "$STATUS" 5 success "$note" ;;
+            cancelled) node .github/factory/status.mjs "$STATUS" 5 skipped "cancelled by a newer run" ;;
+            *) node .github/factory/status.mjs "${details[@]}" "$STATUS" 5 failure "see the run" ;;
+          esac
+      - name: Show the regeneration in the pull request
+        if: inputs.pr != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ inputs.pr }}
+          RESULT: ${{ needs.regenerate.result }}
+          SUMMARY: ${{ needs.regenerate.outputs.summary }}
+          SHA: ${{ needs.regenerate.outputs.commit }}
+          UNIT: ${{ needs.regenerate.outputs.unit }}
+          CONFORMANCE: ${{ needs.regenerate.outputs.conformance }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node .github/factory/regeneration-section.mjs | node .github/factory/pr-section.mjs "$PR" regeneration Regeneration

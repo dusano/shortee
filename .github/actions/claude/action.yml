@@ -1,0 +1,136 @@
+# Runs Claude Code in an agent job of the factory, without a GitHub token.
+#
+# The factory used anthropics/claude-code-action, which writes the workflow token into the git remote of the
+# working tree in agent mode (and has no input to turn that off), so Claude Code could read and use it. Here
+# Claude Code gets no GitHub token at all: the job checks out with persist-credentials: false, and this action
+# passes only the API key, and CLAUDE_CODE_SUBPROCESS_ENV_SCRUB keeps that key out of the commands Claude Code runs.
+# The scrub runs every command in a bubblewrap sandbox, so this action installs bubblewrap (and socat), lets
+# unprivileged user namespaces run (Ubuntu 24.04 restricts them with AppArmor), and checks that the sandbox works
+# before the session starts, as claude-code-action does for untrusted users. Without it, every command fails.
+#
+# It installs the version of Claude Code that factory.yaml names (tools.claude-code): the binary of that version only,
+# checked against the checksum in Anthropic's manifest of the release. The sandbox tools come from
+# .github/actions/sandbox-tools. It prints one line per tool call and message as the session goes (not the contents of files or the output of commands) and Claude Code's last
+# message in full, and writes the whole session as a JSON array to the file of the output execution_file. It fails
+# when the session ends with an error. A session that ends with success has not necessarily done its work: the
+# steps after it check the result.
+name: Claude Code
+description: Runs Claude Code with a prompt, without a GitHub token
+inputs:
+  prompt:
+    description: The prompt
+    required: true
+  anthropic-api-key:
+    description: The API key of Anthropic
+    required: true
+  model:
+    description: The model
+    required: true
+  max-turns:
+    description: The most turns of the session
+    required: true
+  allowed-tools:
+    description: The tools that Claude Code may use, separated by commas
+    required: true
+  disallowed-tools:
+    description: The tools that Claude Code may not use, separated by commas
+    default: ""
+  add-dir:
+    description: A folder outside the working tree that Claude Code may use
+    default: ""
+  progress-file:
+    description: A file that is kept up to date with the progress of the session (for the progress uploader)
+    default: ""
+outputs:
+  execution_file:
+    description: The session as a JSON array of messages
+    value: ${{ steps.run.outputs.execution_file }}
+runs:
+  using: composite
+  steps:
+    - name: The versions
+      id: versions
+      shell: bash
+      run: |
+        set -euo pipefail
+        {
+          echo "claude=$(yq '.tools["claude-code"]' factory.yaml)"
+          case "$(uname -m)" in x86_64) echo "platform=linux-x64" ;; aarch64) echo "platform=linux-arm64" ;; esac
+        } >> "$GITHUB_OUTPUT"
+
+    # The binary of the release for this platform, checked against the checksums of its manifest, as install.sh does,
+    # without its download of the latest release (install.sh gets that first, then the one asked for). The compressed
+    # binary when zstd is there, else the plain one. If any of it fails (the download addresses are install.sh's, not a
+    # documented API), install.sh itself.
+    - name: Install Claude Code
+      shell: bash
+      env:
+        VERSION: ${{ steps.versions.outputs.claude }}
+        PLATFORM: ${{ steps.versions.outputs.platform }}
+      run: |
+        set -euo pipefail
+        base=https://downloads.claude.ai/claude-code-releases
+        bin="$HOME/.local/share/factory/claude-$VERSION"
+        get() { curl -fsSL --retry 3 --retry-all-errors "$@"; }
+        sha() { sha256sum "$1" | cut -d' ' -f1; }
+        checksum_of() { get "$base/$VERSION/$1" | jq -r --arg p "$PLATFORM" '.platforms[$p].checksum // empty'; }
+        # Every command checks its own result: set -e does not apply in a function called by if.
+        direct() {
+          local checksum zst
+          checksum="$(checksum_of manifest.json)" || return 1
+          [[ "$checksum" =~ ^[a-f0-9]{64}$ ]] || { echo "No checksum for $PLATFORM in the manifest."; return 1; }
+          mkdir -p "$(dirname "$bin")" || return 1
+          zst=""
+          if command -v zstd > /dev/null; then zst="$(checksum_of manifest.zst.json || true)"; fi
+          if [[ "$zst" =~ ^[a-f0-9]{64}$ ]]; then
+            get -o "$bin.zst" "$base/$VERSION/$PLATFORM/claude.zst" || return 1
+            [ "$(sha "$bin.zst")" = "$zst" ] || { echo "The compressed binary does not match its checksum."; return 1; }
+            zstd -d -q -f "$bin.zst" -o "$bin" || return 1
+            rm -f "$bin.zst"
+          else
+            get -o "$bin" "$base/$VERSION/$PLATFORM/claude" || return 1
+          fi
+          [ "$(sha "$bin")" = "$checksum" ] || { echo "The binary does not match its checksum."; return 1; }
+          chmod +x "$bin" && mkdir -p "$HOME/.local/bin" && ln -sf "$bin" "$HOME/.local/bin/claude"
+        }
+        if direct; then
+          echo "Claude Code $VERSION downloaded."
+        else
+          rm -f "$bin" "$bin.zst"
+          echo "::warning::The direct download of Claude Code $VERSION failed; installing it with install.sh."
+          curl -fsSL https://claude.ai/install.sh | bash -s -- "$VERSION"
+        fi
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        installed="$("$HOME/.local/bin/claude" --version)"
+        [[ "$installed" == *"$VERSION"* ]] || { echo "::error::Claude Code is not version $VERSION: $installed."; exit 1; }
+        echo "$installed"
+
+    - name: Set up the sandbox of Claude Code's commands
+      uses: ./.github/actions/sandbox-tools
+
+    - name: Run Claude Code
+      id: run
+      shell: bash
+      env:
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
+        # The version of factory.yaml, not a newer one.
+        DISABLE_AUTOUPDATER: "1"
+        PROMPT: ${{ inputs.prompt }}
+        MODEL: ${{ inputs.model }}
+        MAX_TURNS: ${{ inputs.max-turns }}
+        ALLOWED: ${{ inputs.allowed-tools }}
+        DISALLOWED: ${{ inputs.disallowed-tools }}
+        ADD_DIR: ${{ inputs.add-dir }}
+        PROGRESS_FILE: ${{ inputs.progress-file }}
+      run: |
+        set -euo pipefail
+        out="$RUNNER_TEMP/claude-execution-output.json"
+        echo "execution_file=$out" >> "$GITHUB_OUTPUT"
+        # Claude Code's own tools (Read, Glob, Grep) run outside the sandbox of its commands: they may not read the
+        # environments of other processes in /proc (the runner user can read /proc/<pid>/environ), or its own.
+        deny="Read(//proc/**),Glob(//proc/**),Grep(//proc/**),Read(//dev/fd/**)"
+        args=(-p --model "$MODEL" --max-turns "$MAX_TURNS" --output-format stream-json --verbose --allowedTools "$ALLOWED")
+        args+=(--disallowedTools "${DISALLOWED:+$DISALLOWED,}$deny")
+        [ -z "$ADD_DIR" ] || args+=(--add-dir "$ADD_DIR")
+        printf '%s' "$PROMPT" | claude "${args[@]}" | node "$GITHUB_ACTION_PATH/progress.mjs" "$out" ${PROGRESS_FILE:+"$PROGRESS_FILE"}

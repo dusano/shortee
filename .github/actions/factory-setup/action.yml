@@ -1,0 +1,44 @@
+# Sets up the tools of a factory job in the versions of factory.yaml: Node.js, pnpm and rs-toolkit (its skills
+# for Claude Code, and plain-parser).
+name: factory-setup
+description: Node.js, pnpm, rs-toolkit and plain-parser for a factory job
+
+outputs:
+  spec:
+    description: The top module to regenerate (key `spec` of factory.yaml)
+    value: ${{ steps.config.outputs.spec }}
+
+runs:
+  using: composite
+  steps:
+    - name: Read factory.yaml
+      id: config
+      shell: bash
+      run: |
+        set -euo pipefail
+        {
+          echo "spec=$(yq -r '.spec' factory.yaml)"
+          echo "node=$(yq -r '.tools.node' factory.yaml)"
+          echo "pnpm=$(yq -r '.tools.pnpm' factory.yaml)"
+          echo "rs-toolkit=$(yq -r '.tools["rs-toolkit"]' factory.yaml)"
+        } >> "$GITHUB_OUTPUT"
+
+    - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      with:
+        version: ${{ steps.config.outputs.pnpm }}
+
+    - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      with:
+        node-version: ${{ steps.config.outputs.node }}
+
+    # Installs the skills into .claude/ of the checkout (it is in .gitignore) and plain-parser (with uv).
+    - name: Install rs-toolkit
+      shell: bash
+      env:
+        VERSION: ${{ steps.config.outputs.rs-toolkit }}
+      run: |
+        set -euo pipefail
+        npx --yes "@plainlang/rs-toolkit@${VERSION}" install --scope project --agent claude
+        echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+        export PATH="$HOME/.local/bin:$PATH"
+        plain-parser --version
