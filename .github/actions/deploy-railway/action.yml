@@ -7,20 +7,15 @@
 # - A project token is limited to one environment of one project. The service is found by name in that project.
 # - Railway makes the new deployment active only once it runs, then removes the old one; the app's data in memory is
 #   lost with it.
-#
-# With mode `current` (for shortee-reset, which marks the baseline), it only gives the image the service runs.
 name: Deploy to Railway
 description: Deploys an image to a Railway service and gives its address
 inputs:
-  mode:
-    description: deploy (the image), or current (only give the image the service runs)
-    default: deploy
   token:
     description: Railway project token (of the environment to deploy to)
     required: true
   image:
     description: The image to deploy, by digest (image@sha256:…) or with a tag
-    required: false # for current
+    required: true
   service:
     description: The name of the Railway service (empty when the project has only one)
     required: false
@@ -34,16 +29,12 @@ outputs:
   deployment:
     description: The id of the Railway deployment
     value: ${{ steps.deploy.outputs.deployment }}
-  image:
-    description: The image the service runs (current)
-    value: ${{ steps.deploy.outputs.image }}
 runs:
   using: composite
   steps:
     - id: deploy
       shell: bash
       env:
-        MODE: ${{ inputs.mode }}
         RAILWAY_TOKEN: ${{ inputs.token }}
         IMAGE: ${{ inputs.image }}
         SERVICE: ${{ inputs.service }}
