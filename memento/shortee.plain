@@ -56,3 +56,11 @@ Below the success :Alert:, :ResultArea: shows two entries, separated by horizont
 
 # redirect-alias
 `GET /<alias>` for a :ShortUrl: returns HTTP 308 with the `Location` header set to its `url`; when no :ShortUrl: has that alias, it returns the same HTTP 404 `Page not found` page as any unknown path.
+
+# short-url-count
+The home page, also when it shows the outcome of a form submission, shows the text `<n> short URLs created`, where `<n>` is the number of all stored :ShortUrl: items when the page is generated.
+- After a successful submission, `<n>` includes the new :ShortUrl:.
+- When `<n>` is 1, the text is `1 short URL created`; when it is 0, `0 short URLs created`.
+- `<n>` is written in digits without thousands separators.
+- The text is one line of centered 14 px `#a1a1aa` text, below :ResultArea: and above the `<footer>`.
+- No other page shows it.
