@@ -1,0 +1,19 @@
+---
+module: shortee
+func_id: short-url-count
+---
+
+***conformance tests***
+
+# count-shown
+`GET /` shows one line `<n> short URLs created`, or `1 short URL created` when `<n>` is 1, where `<n>` is a whole number in plain digits.
+- The line comes after :ShortenForm: and before the `<footer>`.
+
+# count-after-submissions
+Submitting :ShortenForm: twice with URL `https://example.com/count` counts two new :ShortUrl: items.
+- Before: `GET /` shows the number `<n>`.
+- The response to the first submission shows the number `<n>` + 1.
+- The response to the second submission shows the text `<m> short URLs created`, where `<m>` is `<n>` + 2.
+- `GET /` then shows the same text as the second response.
+
+***acceptance tests***
