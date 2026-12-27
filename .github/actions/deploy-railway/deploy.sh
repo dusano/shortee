@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Deploys an image to a Railway service, or (MODE=current) gives the image it runs; see action.yml.
-# Env: MODE, RAILWAY_TOKEN, IMAGE, SERVICE, URL, GITHUB_OUTPUT.
+# Deploys an image to a Railway service; see action.yml.
+# Env: RAILWAY_TOKEN, IMAGE, SERVICE, URL, GITHUB_OUTPUT.
 set -euo pipefail
 
 API=https://backboard.railway.com/graphql/v2
@@ -38,15 +38,6 @@ fi
 echo "Service $SERVICE in $(jq -r '"\(.projectToken.project.name) (\(.projectToken.environment.name))"' <<<"$token")"
 ids="$(jq -nc --arg s "$service" --arg e "$env" '{s: $s, e: $e}')"
 echo "::endgroup::"
-
-if [ "${MODE:-deploy}" = current ]; then
-  image="$(gql 'query($s: String!, $e: String!) { serviceInstance(serviceId: $s, environmentId: $e) { source { image } } }' "$ids" \
-    | jq -r '.serviceInstance.source.image // empty')"
-  [ -n "$image" ] || { echo "::error::The service $SERVICE runs no image (its source is not a Docker image)."; exit 1; }
-  echo "The service runs $image."
-  echo "image=$image" >> "$GITHUB_OUTPUT"
-  exit 0
-fi
 
 echo "::group::Deploy $IMAGE"
 gql 'mutation($s: String!, $e: String!, $i: String!) {

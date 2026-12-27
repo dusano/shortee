@@ -51,63 +51,36 @@ jobs:
         run: |
           [ "$CONFIRM" = shortee ] || { echo "::error::Type shortee in the field confirm to mark the baseline."; exit 1; }
 
-  # With a production host, the baseline names the image of its code, which a reset deploys again. If production
-  # already runs the code of the memento on main, that image; else the jobs below regenerate it, build its image and
-  # deploy it. Only the jobs that deploy have the production host's secret; they run none of the code.
-  baseline-production:
+  # With a production host, the baseline names the image of its code, which a reset deploys again: the jobs below
+  # regenerate the memento on main, build its image in this repository and deploy it, every time (a baseline is marked
+  # rarely; run it again if the app is not right). Only the job that deploys has the production host's secret; it runs
+  # none of the code.
+  baseline-commit:
     needs: check
     if: inputs.action == 'mark-baseline' && vars.PRODUCTION_HOST != ''
     runs-on: ubuntu-latest
     permissions:
       contents: read
-    # It only reads which image production runs, but RAILWAY_TOKEN may be a secret of the environment production.
-    environment: production
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          sparse-checkout: .github/actions
-          persist-credentials: false
-      - name: Check the production host
-        env:
-          HOST: ${{ vars.PRODUCTION_HOST }}
-        run: |
-          [ "$HOST" = railway ] || { echo "::error::Unknown production host '$HOST' (the repository variable PRODUCTION_HOST). Known: railway."; exit 1; }
-      - name: The image on Railway
-        id: railway
-        uses: ./.github/actions/deploy-railway
-        with:
-          mode: current
-          token: ${{ secrets.RAILWAY_TOKEN }}
-          service: ${{ vars.PRODUCTION_SERVICE }}
-      - name: Is it the code of the memento on main?
-        id: check
+      - name: The head of main
+        id: main
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           MAIN: ${{ github.event.repository.default_branch }}
-          IMAGE: ${{ steps.railway.outputs.image }}
+          HOST: ${{ vars.PRODUCTION_HOST }}
         run: |
           set -euo pipefail
+          [ "$HOST" = railway ] || { echo "::error::Unknown production host '$HOST' (the repository variable PRODUCTION_HOST). Known: railway."; exit 1; }
           commit="$(gh api "repos/$GH_REPO/commits/$MAIN" --jq .sha)"
+          echo "The code of the memento on main at ${commit:0:7} is regenerated and deployed."
           echo "commit=$commit" >> "$GITHUB_OUTPUT"
-          # The image's label names the commit of the memento it was regenerated from.
-          revision="$(docker buildx imagetools inspect "$IMAGE" --format '{{json .Image}}' 2>/dev/null \
-            | jq -r '(if has("linux/amd64") then .["linux/amd64"] else . end).config.Labels["org.opencontainers.image.revision"] // empty' || true)"
-          memento() { gh api "repos/$GH_REPO/contents/?ref=$1" --jq '.[] | select(.path == "memento") | .sha'; }
-          if [ -n "$revision" ] && [ "$(memento "$revision")" = "$(memento "$commit")" ]; then
-            echo "Production runs the code of the memento on main at ${commit:0:7}: $IMAGE."
-            echo "image=$IMAGE" >> "$GITHUB_OUTPUT"
-          else
-            echo "Production runs $IMAGE, the code of the memento at ${revision:-an unknown commit}, not of the memento on main at ${commit:0:7}: the code of main is regenerated and deployed."
-          fi
     outputs:
-      commit: ${{ steps.check.outputs.commit }}
-      image: ${{ steps.check.outputs.image }}
+      commit: ${{ steps.main.outputs.commit }}
 
   # Steps ⑤ and ⑥ of the factory for the memento on main, with no pull request and no issue.
   baseline-regenerate:
-    needs: baseline-production
-    if: needs.baseline-production.outputs.image == ''
+    needs: baseline-commit
     permissions:
       contents: read
       pull-requests: write
@@ -115,7 +88,7 @@ jobs:
       actions: read
     uses: ./.github/workflows/factory-regenerate.yml
     with:
-      ref: ${{ needs.baseline-production.outputs.commit }}
+      ref: ${{ needs.baseline-commit.outputs.commit }}
     secrets: inherit
 
   baseline-image:
@@ -157,13 +130,11 @@ jobs:
       image: ${{ needs.baseline-image.outputs.image }}
 
   mark-baseline:
-    needs: [check, baseline-production, baseline-deploy]
-    # With no production host; or once production runs the code of main, as it did or after the jobs above.
+    needs: [check, baseline-commit, baseline-deploy]
+    # With no production host; or once production runs the code of main, after the jobs above.
     if: >-
       always() && inputs.action == 'mark-baseline' && needs.check.result == 'success' &&
-      (needs.baseline-production.result == 'skipped' ||
-       (needs.baseline-production.result == 'success' &&
-        (needs.baseline-production.outputs.image != '' || needs.baseline-deploy.result == 'success')))
+      (needs.baseline-commit.result == 'skipped' || needs.baseline-deploy.result == 'success')
     runs-on: ubuntu-latest
     permissions:
       contents: write # the tag
@@ -175,8 +146,8 @@ jobs:
       - name: Mark the baseline
         env:
           # The commit whose memento production runs; else the head of main.
-          COMMIT: ${{ needs.baseline-production.outputs.commit }}
-          IMAGE: ${{ needs.baseline-production.outputs.image || needs.baseline-deploy.outputs.image }}
+          COMMIT: ${{ needs.baseline-commit.outputs.commit }}
+          IMAGE: ${{ needs.baseline-deploy.outputs.image }}
         run: |
           set -euo pipefail
           previous="$(git rev-parse --verify --quiet "refs/tags/$TAG^{commit}" || true)"

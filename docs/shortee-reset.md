@@ -16,13 +16,13 @@ choose the action `mark-baseline` and type `shortee` in the field *confirm*: mov
 later reset restores, so it asks for this confirmation.
 
 With a production host ([Railway](deploy-railway.md)), the tag also records the image of the baseline's code, which a
-reset deploys again:
+reset deploys again.
 
-- If production already runs the code of the memento on main (for example, right after a factory pull request was
-  merged and deployed), that image.
-- Otherwise, marking the baseline first makes it: it regenerates the memento on main and tests the code (step ⑤ of
-  the factory), builds its image (step ⑥), and deploys it to production. This takes as long as a factory run, about
-  10 minutes, and uses the Anthropic API key. If any of it fails, the baseline stays where it was.
+Marking the baseline first makes that image, every time: it regenerates the memento on main and tests the code (step
+⑤ of the factory), builds its image in this repository (step ⑥), and deploys it to production. This takes as long as a
+factory run, about 10 minutes, and uses the Anthropic API key. If any of it fails, the baseline stays where it was.
+Code regenerated from the same memento is never quite the same, so try the app after marking; if something is not
+right, mark the baseline again.
 
 To go back to an older memento as the baseline, run a reset first (main's memento becomes the old baseline's), then
 mark the baseline.
