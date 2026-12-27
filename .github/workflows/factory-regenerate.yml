@@ -71,11 +71,12 @@ jobs:
         env:
           ISSUE: ${{ inputs.issue }}
         run: node .github/factory/status.mjs "$ISSUE" 5 started "the code is being regenerated"
-      - name: Show the regeneration live in the pull request
+      - name: Show the regeneration live in the pull request and on the issue
         if: inputs.pr != ''
         env:
           PR: ${{ inputs.pr }}
-        run: node .github/factory/regeneration-watch.mjs "$PR"
+          ISSUE: ${{ inputs.issue }}
+        run: node .github/factory/regeneration-watch.mjs "$PR" "$ISSUE"
 
   # Claude Code runs commands here (it installs packages and runs tests), so this job only reads the repository and
   # has no credentials for it. The checks after Claude Code use the factory's own copy of the test scripts.
@@ -250,13 +251,19 @@ jobs:
           PR: ${{ inputs.pr }}
           UNIT: ${{ needs.regenerate.outputs.unit }}
           CONFORMANCE: ${{ needs.regenerate.outputs.conformance }}
+          SUMMARY: ${{ needs.regenerate.outputs.summary }}
         run: |
+          # The regenerated modules stay under ⑤ (their names and functional specs come from plain-parser).
+          details=()
+          while IFS= read -r line; do
+            [ -n "$line" ] && details+=(--detail "$line")
+          done < <(jq -r '.modules[]? | "\({"done": "✅", "failed": "❌", "todo": "⚪", "in progress": "🟡", "retrying": "🟡"}[.status] // "❔") `\(.name)`: \(.specs) functional specs, \(.status)"' <<<"${SUMMARY:-null}" 2>/dev/null)
           case "$RESULT" in
             success)
               note="code of ${SHA:0:7}: ${UNIT:-?} unit tests and ${CONFORMANCE:-?} conformance tests pass"
-              node .github/factory/status.mjs "$STATUS" 5 success "$note" ;;
+              node .github/factory/status.mjs "${details[@]}" "$STATUS" 5 success "$note" ;;
             cancelled) node .github/factory/status.mjs "$STATUS" 5 skipped "cancelled by a newer run" ;;
-            *) node .github/factory/status.mjs "$STATUS" 5 failure "see the run" ;;
+            *) node .github/factory/status.mjs "${details[@]}" "$STATUS" 5 failure "see the run" ;;
           esac
       - name: Show the regeneration in the pull request
         if: inputs.pr != ''

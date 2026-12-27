@@ -1,24 +1,29 @@
-// Shows the regeneration live in the pull request, from a job next to the job regenerate.
+// Shows the regeneration live in the pull request, and in short on its issue, from a job next to the job regenerate.
 //
 // It waits until the job regenerate starts, writes the section `Regeneration` with a link to its live log, and then,
 // until that job ends, rewrites the section whenever the job uploads a new artifact `progress-NNN` (the progress
-// uploader puts claude-progress.json and regeneration-plan.md there). When the job ends, the job report writes the
-// final section.
+// uploader puts claude-progress.json and regeneration-plan.md there). With an issue, it also writes the progress into
+// step ⑤ of the issue's status, with the modules and the last step indented under it (an edit, which notifies
+// nobody), at most every ISSUE_EVERY_S seconds.
+// When the job ends, the job report writes the final section and status.
 //
 // The progress comes from the job in which Claude Code runs, so it is shown, never trusted: the module names, counts
 // and statuses are checked against fixed forms, and the text of the current step is shown as code. The elapsed time
 // comes from GitHub (when the job started), not from the job.
 //
-// Usage: node regeneration-watch.mjs <pull request>
+// Usage: node regeneration-watch.mjs <pull request> [issue]
 // Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT, GITHUB_SERVER_URL.
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { writeSection } from './pr-section.mjs';
 
-const [pr] = process.argv.slice(2);
+const [pr, issue] = process.argv.slice(2);
 const { GH_TOKEN, GITHUB_REPOSITORY, GITHUB_RUN_ID, GITHUB_RUN_ATTEMPT = '1', GITHUB_SERVER_URL = 'https://github.com' } =
   process.env;
 const RUN_URL = `${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}`;
 const ICONS = { done: '✅', failed: '❌', todo: '⚪', 'in progress': '🟡', retrying: '🟡' };
 const POLL_S = 10;
+const ISSUE_EVERY_S = 30;
 const sleep = (s) => new Promise((r) => setTimeout(r, s * 1000));
 
 const api = async (path) => {
@@ -86,6 +91,38 @@ export function liveSection({ jobUrl, startedAt, files }) {
   return lines.join('\n');
 }
 
+const minutes = (since) => {
+  const s = Math.max(0, Math.round((Date.now() - Date.parse(since)) / 1000));
+  return s >= 60 ? `${Math.floor(s / 60)} min` : `${s} s`;
+};
+
+// The progress for step ⑤ of the issue's status: a note, and the lines under it (each module, then the last step).
+export function issueProgress({ startedAt, files, pr }) {
+  let progress = {};
+  try {
+    progress = JSON.parse(files['claude-progress.json'] ?? '{}');
+  } catch {
+    // No progress yet: the note says only how long it has been.
+  }
+  const modules = planModules(files['regeneration-plan.md']);
+  const details = modules.map((m) => `${ICONS[m.status]} \`${m.name}\`: ${m.specs} functional specs, ${m.status}`);
+  const now = progress.step || progress.last;
+  if (now) details.push(`Last step: ${asCode(now)}`);
+  const done = modules.filter((m) => m.status === 'done').length;
+  const count = modules.length ? `, ${done} of ${modules.length} modules done` : '';
+  return { note: `the code is being regenerated (${minutes(startedAt)}${count}); details in pull request #${pr}`, details };
+}
+
+const status = ({ note, details }) => {
+  try {
+    const script = fileURLToPath(new URL('./status.mjs', import.meta.url));
+    const lines = details.flatMap((line) => ['--detail', line]);
+    execFileSync('node', [script, ...lines, issue, '5', 'started', note], { stdio: 'inherit' });
+  } catch (err) {
+    console.log(`Cannot write the status: ${err.message}`);
+  }
+};
+
 const placeholder = (url) =>
   `> ⏳ **The code is being regenerated.** [Follow the progress](${url}): the log shows each step of Claude Code as it goes.`;
 
@@ -95,6 +132,9 @@ async function main() {
   let shown = '';
   let lastArtifact = 0;
   let waitedForStart = 0;
+  let files = {};
+  let issueAt = 0;
+  let issueShown = '';
   while (Date.now() < deadline) {
     try {
       const { jobs } = await (await api(`/actions/runs/${GITHUB_RUN_ID}/attempts/${GITHUB_RUN_ATTEMPT}/jobs?per_page=100`)).json();
@@ -122,12 +162,22 @@ async function main() {
         .sort((x, y) => y.n - x.n)[0];
       if (newest) {
         const zip = Buffer.from(await (await api(`/actions/artifacts/${newest.a.id}/zip`)).arrayBuffer());
-        const section = liveSection({ jobUrl: job.html_url, startedAt: job.started_at, files: unzip(zip) });
+        files = unzip(zip);
+        const section = liveSection({ jobUrl: job.html_url, startedAt: job.started_at, files });
         await writeSection(pr, 'regeneration', 'Regeneration', section);
         lastArtifact = newest.n;
       }
     } catch (err) {
       console.log(`Cannot show the progress: ${err.message}`);
+    }
+    if (issue && Date.now() - issueAt >= ISSUE_EVERY_S * 1000) {
+      const shown = issueProgress({ startedAt: job.started_at, files, pr });
+      const key = JSON.stringify(shown);
+      if (key !== issueShown) {
+        status(shown);
+        issueShown = key;
+      }
+      issueAt = Date.now();
     }
     await sleep(POLL_S);
   }
