@@ -109,8 +109,8 @@ instance.
 **Preview.** Without a preview host, the pull request says how to run its image locally. With
 [Daytona](docs/deploy-daytona.md) as the preview host, each pull request also gets an address of its own.
 
-**Production.** After a merge, `factory-production` takes the image the pull request was previewed with, by digest,
-and checks that it was regenerated from the memento that is now on main. If it does not match (for example, another
+**Production.** After `factory:ship` or a merge, `factory-production` takes the image the pull request was previewed
+with, by digest, and checks that it was regenerated from the memento that is now on main. If it does not match (for example, another
 pull request was merged in between), ⑦ is 🔴 and nothing is deployed.
 
 - With [Railway](docs/deploy-railway.md) as the production host, it deploys the image there, and ⑦ is 🟢 with the
@@ -146,12 +146,25 @@ Optional settings:
 | `PREVIEW_HOST` | variable | `daytona` for online previews; see [docs/deploy-daytona.md](docs/deploy-daytona.md). |
 | `DAYTONA_API_KEY` | secret | The Daytona API key, for `PREVIEW_HOST=daytona`. |
 | `PREVIEW_PLATFORMS` | variable | The platforms of the image; `amd64,arm64` if not set. `amd64` alone halves the build. |
-| `PRODUCTION_HOST` | variable | `railway` to deploy each merge; see [docs/deploy-railway.md](docs/deploy-railway.md). |
-| `RAILWAY_TOKEN` | secret | The Railway project token, for `PRODUCTION_HOST=railway`. |
+| `PRODUCTION_HOST` | variable | `railway` to deploy what is shipped or merged; see [docs/deploy-railway.md](docs/deploy-railway.md). |
+| `RAILWAY_TOKEN` | secret of the environment `production` | The Railway project token, for `PRODUCTION_HOST=railway`. |
 | `PRODUCTION_URL` | variable | The address of production, for example `https://shortee.io`; the service's domain if not set. |
 
 [`factory.yaml`](factory.yaml) names the top module and the versions of Node.js, pnpm, rs-toolkit and Claude Code
 that the factory runs with.
+
+### In an organization
+
+An organization's settings can lock some of the repository's. An owner of the organization checks these first:
+
+- **Pull requests from Actions:** the organization's **Settings** → **Actions** → **General** → *Allow GitHub Actions
+  to create and approve pull requests*. Until it is allowed there, the repository's box (step 2) is greyed out.
+- **Public packages:** the organization's **Settings** → **Packages** → *Package creation* → **Public**. A package of
+  an organization starts private, and Railway and Daytona pull the image without a login. After the first image is
+  pushed, make the package public: the organization's **Packages** → the package → **Package settings** → **Change
+  visibility** → **Public**.
+
+Give people access through a team with the role Triage (see [Giving people access](#giving-people-access)).
 
 ## Reset after a demo
 
@@ -164,6 +177,9 @@ the baseline's image to production. See
 gh workflow run shortee-reset -R <owner>/<repo> -f action=mark-baseline -f confirm=shortee   # once, to mark the baseline
 gh workflow run shortee-reset -R <owner>/<repo>                                              # after each demo
 ```
+
+Marking the baseline regenerates the memento on main, builds its image in your repository and deploys it to
+production, every time (about 10 minutes). Try the app afterwards; if something is not right, mark it again.
 
 ## Security
 
