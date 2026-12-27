@@ -1,5 +1,5 @@
 ---
-description: Shortee URL shortener - home page form that creates short URLs and the result panel to copy them, and the /<alias> redirect.
+description: Shortee URL shortener - a regenerative software factory demo
 imports:
   - shortee-stack
 base:
