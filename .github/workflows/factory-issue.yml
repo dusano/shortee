@@ -1,9 +1,14 @@
 # Steps ① to ④ of the factory: the triage of an issue, the memento change, the memento check and the memento
-# review.
+# review; and the way to ship what the factory built.
 #
-# A run starts when the label `factory` is added to an issue, or when the issue author or a maintainer
-# comments on an issue that waits for answers (label `factory:needs-info`). Claude Code reads the issue and its
-# comments, and the memento, and decides (the prompt is .github/factory/triage-prompt.md):
+# Who: a person with the role triage or higher (they can add labels) starts the factory on an issue with the label
+# `factory:build`, and becomes its starter. The comments that count are those of the issue author and of the starter.
+# A person who can add labels and opens an issue without `factory:build` gets a comment that says how to start it.
+# The rules are the same for everyone, maintainers included (.github/factory/gate.mjs).
+#
+# A run starts when `factory:build` is added to an issue, or when the issue author or the starter comments on an issue
+# that waits for answers (label `factory:needs-answers`). Claude Code reads the issue and its comments, and the memento,
+# and decides (the prompt is .github/factory/triage-prompt.md):
 #
 # - implement: the request is clear. Claude Code changes the memento with the rs-toolkit skills (step ②, the
 #   prompt is .github/factory/memento-prompt.md). The factory checks the change with
@@ -12,42 +17,43 @@
 #   .github/factory/review-prompt.md): is it dangerous, unwanted or stupid? When it approves, the factory opens a
 #   pull request on the branch `factory/issue-<number>` and calls factory-regenerate, which regenerates the
 #   code (step ⑤), and factory-preview, which builds the image of the code and tells how to try it (step ⑥).
-#   The run then ends with step ⑦ waiting for the pull request to be merged; factory-production marks the merge.
-#   When Claude Code cannot make the change without a developer, the change fails the check, or the review
-#   escalates it, the factory hands the issue to a developer, as for escalate.
-# - clarify: the factory comments its questions on the issue and adds the label `factory:needs-info`. The next
+#   The run then ends with step ⑦ waiting: the starter adds `factory:ship` to the issue to put it live (or a
+#   maintainer merges the pull request). When Claude Code cannot make the change without a developer, the change fails
+#   the check, or the review escalates it, the factory hands the issue to a developer, as for escalate.
+# - clarify: the factory comments its questions on the issue and adds the label `factory:needs-answers`. The next
 #   answer starts the next round. There are at most 3 rounds; in the last one the factory must decide.
 # - escalate: the request is not straightforward (architecture, security, size). The factory comments why
-#   and what a developer has to decide, and replaces the label `factory` with `factory:needs-developer`.
+#   and what a developer has to decide, and replaces `factory:build` with `factory:needs-developer`.
 #
-# A revision round starts when the issue author or a maintainer comments on an open pull request of the factory (label
-# `factory`, branch `factory/issue-<number>`). Claude Code reads the new review on the pull request, with the issue and
-# the earlier review (.github/factory/pull-request.mjs), and decides (the prompt is .github/factory/revision-prompt.md):
+# A revision round starts when the issue author or the starter comments on the issue while the factory's pull request
+# is open, or on the pull request itself. Claude Code reads the new comments, with the issue and the earlier review
+# (.github/factory/pull-request.mjs), and decides (the prompt is .github/factory/revision-prompt.md):
 #
 # - revise: steps ② to ④ run again on the branch of the pull request. The memento check and the memento review
 #   check the whole change of the pull request with the revision; the review also checks that the revision does what
-#   the review asks. The revision is pushed as a new commit (never a force push), the pull request lists it, and the
-#   factory replies on the pull request, then regenerates the code (⑤) and updates the preview (⑥), and comments
-#   when the preview is ready. The status of the issue starts again at ①.
-# - reply: the review needs an answer, not a change (a question, something the memento already does, or an unclear
-#   request): the factory replies on the pull request.
-# - escalate: as for an issue, the factory hands the issue to a developer, with a comment on the pull request.
+#   was asked. The revision is pushed as a new commit (never a force push), the pull request lists it, and the
+#   factory replies where the comment was, then regenerates the code (⑤) and updates the preview (⑥), and comments
+#   there when the preview is ready. The status of the issue starts again at ①.
+# - reply: the comment needs an answer, not a change (a question, something the memento already does, or an unclear
+#   request): the factory replies where the comment was.
+# - escalate: as for an issue, the factory hands the issue to a developer.
 #
 # A newer comment cancels the round that is running (up to the memento review). A pull request gets at most 5 rounds
 # (MAX_REVISION_ROUNDS); after them the factory hands it to a developer. Reviews and comments on lines of the diff are
-# read with the round, but only a comment on the pull request starts one. Removing the label `factory` from the issue
-# or the pull request stops the rounds.
+# read with the round, but only a comment starts one. Removing `factory:build` from the issue stops the rounds.
 #
-# Only a user who can write to the repository can add the label. The jobs that run Claude Code can only read
-# the repository: the text of an issue comes from its author. Separate jobs check what Claude Code wrote (a
-# valid decision; a memento change that passes memento-check, run from a clean checkout) and write it to the issue
-# and the repository.
+# Shipping: the starter adds `factory:ship` to the issue. The factory checks that the preview is of the last commit of
+# the pull request, merges it and deploys it (the job ship, which calls factory-production).
+#
+# The jobs that run Claude Code can only read the repository: the text of an issue comes from its author. Separate
+# jobs check what Claude Code wrote (a valid decision; a memento change that passes memento-check, run from a clean
+# checkout) and write it to the issue and the repository.
 name: factory-issue
 run-name: "factory: ${{ github.event.issue.pull_request && 'pull request' || 'issue' }} #${{ github.event.issue.number }}"
 
 on:
   issues:
-    types: [labeled]
+    types: [opened, labeled]
   issue_comment:
     types: [created]
 
@@ -59,102 +65,84 @@ env:
   MAX_REVISION_ROUNDS: 5
 
 jobs:
-  gate:
-    # A label `factory` on an issue; a comment by a person on an issue that waits for answers; or a comment by a person
-    # on an open pull request with the label `factory` (a revision round).
+  # A person who can start the factory opens an issue without factory:build: tell them how.
+  welcome:
     if: >-
-      (github.event_name == 'issues' && github.event.label.name == 'factory') ||
+      github.event_name == 'issues' && github.event.action == 'opened' && github.event.sender.type != 'Bot' &&
+      !contains(github.event.issue.labels.*.name, 'factory:build')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ISSUE: ${{ github.event.issue.number }}
+      AUTHOR: ${{ github.event.issue.user.login }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/factory
+          persist-credentials: false
+      - name: Set up the labels
+        run: node .github/factory/labels.mjs
+      - name: Say how to start the factory
+        run: |
+          set -euo pipefail
+          role="$(gh api "repos/${GH_REPO}/collaborators/${AUTHOR}/permission" --jq '.role_name // .permission' 2>/dev/null || echo none)"
+          echo "${AUTHOR}: ${role}"
+          case "$role" in admin|maintain|write|triage) ;; *) echo "${AUTHOR} cannot start the factory."; exit 0 ;; esac
+          gh issue comment "$ISSUE" --body-file - <<'EOF'
+          👋 **Want the factory to build this?** Add the label **`factory:build`** to this issue.
+
+          The factory follows up here: it may ask questions, then gives you a link to try the change. Comment here to have it changed. When you are happy with it, add the label **`factory:ship`** to put it live.
+          EOF
+
+  gate:
+    # factory:build or factory:ship on an issue; a comment by a person on an issue that waits for answers, or on an
+    # issue the factory builds, or on an open pull request of the factory (a revision round). gate.mjs decides.
+    if: >-
+      (github.event_name == 'issues' && github.event.action == 'labeled' &&
+       (github.event.label.name == 'factory:build' || github.event.label.name == 'factory:ship')) ||
       (github.event_name == 'issue_comment' && github.event.comment.user.type != 'Bot' &&
-       ((!github.event.issue.pull_request && contains(github.event.issue.labels.*.name, 'factory:needs-info')) ||
+       ((!github.event.issue.pull_request && (contains(github.event.issue.labels.*.name, 'factory:needs-answers') ||
+                                              contains(github.event.issue.labels.*.name, 'factory:build'))) ||
         (github.event.issue.pull_request && github.event.issue.state == 'open' &&
-         contains(github.event.issue.labels.*.name, 'factory'))))
+         contains(github.event.issue.labels.*.name, 'factory:build'))))
     runs-on: ubuntu-latest
     permissions:
       issues: write
       pull-requests: write
     env:
       GH_TOKEN: ${{ github.token }}
-      NUMBER: ${{ github.event.issue.number }}
-      EVENT: ${{ github.event_name }}
-      ACTOR: ${{ github.event_name == 'issues' && github.event.sender.login || github.event.comment.user.login }}
-      AUTHOR: ${{ github.event.issue.user.login }}
-      IS_PR: ${{ github.event.issue.pull_request && 'true' || 'false' }}
-      COMMENT: ${{ github.event.comment.id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           sparse-checkout: .github/factory
+          persist-credentials: false
+
+      - name: Set up the labels
+        run: node .github/factory/labels.mjs
 
       - name: Check who started the run, and on what
         id: gate
-        run: |
-          set -euo pipefail
-          can_write() {
-            local permission
-            permission="$(gh api "repos/${GITHUB_REPOSITORY}/collaborators/$1/permission" --jq .permission)"
-            echo "$1: ${permission}"
-            case "${permission}" in admin|maintain|write) return 0 ;; esac
-            return 1
-          }
-          if [ "$IS_PR" = false ]; then
-            if ! can_write "$ACTOR"; then
-              if [ "$EVENT" = issue_comment ] && [ "$ACTOR" = "$AUTHOR" ]; then
-                echo "$ACTOR is the author of the issue."
-              else
-                echo "::error::$ACTOR cannot start the factory on this issue."
-                exit 1
-              fi
-            fi
-            { echo "go=true"; echo "mode=issue"; echo "issue=$NUMBER"; echo "pr="; } >> "$GITHUB_OUTPUT"
-            node .github/factory/status.mjs "$NUMBER" 1 started "Claude Code reads the issue and decides"
-            exit 0
-          fi
+        run: node .github/factory/gate.mjs
 
-          # A comment on a pull request. Anything but a revision round ends here, without an error: people comment
-          # on pull requests for many reasons.
-          skip() { echo "::notice::$1 No revision round."; echo "go=false" >> "$GITHUB_OUTPUT"; exit 0; }
-          pr="$(gh api "repos/${GITHUB_REPOSITORY}/pulls/${NUMBER}")"
-          head="$(jq -r .head.ref <<<"$pr")"
-          issue="${head#factory/issue-}"
-          [[ "$head" == factory/issue-* && "$issue" =~ ^[0-9]+$ ]] || skip "#$NUMBER is not on a branch of the factory."
-          [ "$(jq -r .head.repo.full_name <<<"$pr")" = "$GITHUB_REPOSITORY" ] || skip "#$NUMBER comes from another repository."
-          [ "$(jq -r .state <<<"$pr")" = open ] || skip "#$NUMBER is not open."
-          jq -r '.body // ""' <<<"$pr" | grep -qF "<!-- factory-issue: ${issue} -->" || skip "#$NUMBER is not the pull request of issue #$issue."
-          info="$(gh api "repos/${GITHUB_REPOSITORY}/issues/${issue}")"
-          jq -e '[.labels[].name] | index("factory")' <<<"$info" > /dev/null \
-            || skip "Issue #$issue has no label factory: the factory handed it over, or was stopped."
-          if ! can_write "$ACTOR"; then
-            [ "$ACTOR" = "$(jq -r .user.login <<<"$info")" ] || skip "$ACTOR is neither a maintainer nor the author of issue #$issue."
-            echo "$ACTOR is the author of issue #$issue."
-          fi
-
-          rounds="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/issues/${NUMBER}/comments" \
-            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- factory-round"))) | .id' | wc -l | tr -d ' ')"
-          echo "Rounds so far: $rounds of $MAX_REVISION_ROUNDS"
-          if [ "$rounds" -ge "$MAX_REVISION_ROUNDS" ]; then
-            {
-              echo "**The factory hands this pull request to a developer**"
-              echo
-              echo "It has had ${rounds} rounds of review, the most the factory takes on one pull request. A developer can change the memento on the branch \`${head}\`, or close the pull request and open a new issue."
-            } > "$RUNNER_TEMP/comment.md"
-            gh pr comment "$NUMBER" --body-file "$RUNNER_TEMP/comment.md"
-            gh label create "factory:needs-developer" --color D93F0B --description "The factory handed the issue to a developer." 2>/dev/null || true
-            gh issue edit "$issue" --remove-label "factory" --add-label "factory:needs-developer"
-            skip "#$NUMBER had $rounds rounds."
-          fi
-
-          # The factory has seen the comment.
-          gh api -X POST "repos/${GITHUB_REPOSITORY}/issues/comments/${COMMENT}/reactions" -f content=eyes > /dev/null || true
-          { echo "go=true"; echo "mode=revision"; echo "issue=$issue"; echo "pr=$NUMBER"; } >> "$GITHUB_OUTPUT"
+      - name: Status
+        if: steps.gate.outputs.mode == 'issue'
+        env:
+          ISSUE: ${{ steps.gate.outputs.issue }}
+        run: node .github/factory/status.mjs "$ISSUE" 1 started "Claude Code reads the issue and decides"
     outputs:
       go: ${{ steps.gate.outputs.go }}
       mode: ${{ steps.gate.outputs.mode }}
       issue: ${{ steps.gate.outputs.issue }}
       pr: ${{ steps.gate.outputs.pr }}
+      reply: ${{ steps.gate.outputs.reply }}
+      starter: ${{ steps.gate.outputs.starter }}
 
   triage:
     needs: gate
-    if: needs.gate.outputs.go == 'true'
+    if: needs.gate.outputs.go == 'true' && needs.gate.outputs.mode != 'ship'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -168,6 +156,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       ISSUE: ${{ needs.gate.outputs.issue }}
       PR: ${{ needs.gate.outputs.pr }}
+      REPLY: ${{ needs.gate.outputs.reply }}
       MODE: ${{ needs.gate.outputs.mode }}
     steps:
       # A revision round works on the branch of the pull request. (The actions it uses, below, are then those of the
@@ -284,6 +273,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       ISSUE: ${{ needs.gate.outputs.issue }}
       PR: ${{ needs.gate.outputs.pr }}
+      REPLY: ${{ needs.gate.outputs.reply }}
       DECISION: ${{ needs.triage.outputs.decision }}
       ROUND: ${{ needs.triage.outputs.round }}
       REVISION: ${{ needs.triage.outputs.revision }}
@@ -299,14 +289,13 @@ jobs:
 
       - name: Make sure the labels exist
         run: |
-          gh label create "factory:needs-info" --color FBCA04 --description "The factory waits for answers to its questions." 2>/dev/null || true
-          gh label create "factory:needs-developer" --color D93F0B --description "The factory handed the issue to a developer." 2>/dev/null || true
+          node .github/factory/labels.mjs
 
       - name: Go on with the memento change
         if: env.DECISION == 'implement'
         run: |
           set -euo pipefail
-          gh issue edit "$ISSUE" --remove-label "factory:needs-info" 2>/dev/null || true
+          gh issue edit "$ISSUE" --remove-label "factory:needs-answers" 2>/dev/null || true
           node .github/factory/status.mjs "$ISSUE" 1 success "implement: $(jq -r '.summary' "$RUNNER_TEMP/factory/decision.json")"
           node .github/factory/status.mjs "$ISSUE" 2 started "the memento is being updated"
 
@@ -335,7 +324,7 @@ jobs:
             echo "Answer in a comment on this issue (for example \`1a, 2b\`, or in your own words). The issue author or a maintainer can answer; the factory goes on when the answer is posted."
           } > "$RUNNER_TEMP/factory/comment.md"
           gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/factory/comment.md"
-          gh issue edit "$ISSUE" --add-label "factory:needs-info"
+          gh issue edit "$ISSUE" --add-label "factory:needs-answers"
           node .github/factory/status.mjs "$ISSUE" 1 waiting "waiting for answers to $(jq '.questions | length' "$d") questions"
 
       - name: Hand the issue to a developer
@@ -356,11 +345,11 @@ jobs:
           } > "$RUNNER_TEMP/factory/comment.md"
           if [ -n "$PR" ]; then
             # The status of the issue still shows the pull request, which stays open for the developer.
-            gh pr comment "$PR" --body-file "$RUNNER_TEMP/factory/comment.md"
-            gh issue edit "$ISSUE" --remove-label "factory" --add-label "factory:needs-developer"
+            gh issue comment "$REPLY" --body-file "$RUNNER_TEMP/factory/comment.md"
+            gh issue edit "$ISSUE" --remove-label "factory:build" --add-label "factory:needs-developer"
           else
             gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/factory/comment.md"
-            gh issue edit "$ISSUE" --remove-label "factory" --remove-label "factory:needs-info" --add-label "factory:needs-developer"
+            gh issue edit "$ISSUE" --remove-label "factory:build" --remove-label "factory:needs-answers" --add-label "factory:needs-developer"
             node .github/factory/status.mjs "$ISSUE" 1 escalated "needs a developer"
           fi
 
@@ -382,7 +371,7 @@ jobs:
             echo "<!-- factory-round reply -->"
             jq -r '.reply' "$RUNNER_TEMP/factory/decision.json"
           } > "$RUNNER_TEMP/factory/comment.md"
-          gh pr comment "$PR" --body-file "$RUNNER_TEMP/factory/comment.md"
+          gh issue comment "$REPLY" --body-file "$RUNNER_TEMP/factory/comment.md"
 
   memento:
     needs: [gate, triage, report]
@@ -397,6 +386,7 @@ jobs:
     env:
       ISSUE: ${{ needs.gate.outputs.issue }}
       PR: ${{ needs.gate.outputs.pr }}
+      REPLY: ${{ needs.gate.outputs.reply }}
       MODE: ${{ needs.gate.outputs.mode }}
       REVISION: ${{ needs.triage.outputs.revision }}
       BASE: ${{ needs.triage.outputs.base }}
@@ -584,6 +574,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       ISSUE: ${{ needs.gate.outputs.issue }}
       PR: ${{ needs.gate.outputs.pr }}
+      REPLY: ${{ needs.gate.outputs.reply }}
       MODE: ${{ needs.gate.outputs.mode }}
       REVISION: ${{ needs.triage.outputs.revision }}
       BASE: ${{ needs.triage.outputs.base }}
@@ -678,6 +669,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       ISSUE: ${{ needs.gate.outputs.issue }}
       PR: ${{ needs.gate.outputs.pr }}
+      REPLY: ${{ needs.gate.outputs.reply }}
       STATUS: ${{ needs.memento.outputs.status }}
       CHECK: ${{ needs.memento-check.outputs.result }}
     steps:
@@ -738,11 +730,11 @@ jobs:
             fi
           } > "$f/comment.md"
           if [ -n "$PR" ]; then
-            gh pr comment "$PR" --body-file "$f/comment.md"
+            gh issue comment "$REPLY" --body-file "$f/comment.md"
           else
             gh issue comment "$ISSUE" --body-file "$f/comment.md"
           fi
-          gh issue edit "$ISSUE" --remove-label "factory" --add-label "factory:needs-developer"
+          gh issue edit "$ISSUE" --remove-label "factory:build" --add-label "factory:needs-developer"
           if [ "$STATUS" = escalate ]; then
             node .github/factory/status.mjs "$ISSUE" 2 escalated "needs a developer"
           elif [ "$CHECK" = fail ]; then
@@ -765,6 +757,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       ISSUE: ${{ needs.gate.outputs.issue }}
       PR: ${{ needs.gate.outputs.pr }}
+      REPLY: ${{ needs.gate.outputs.reply }}
       REVISION: ${{ needs.triage.outputs.revision }}
       HEAD: ${{ needs.memento.outputs.head }}
       BRANCH: factory/issue-${{ needs.gate.outputs.issue }}
@@ -839,21 +832,20 @@ jobs:
               jq -r '.notes[] | "- \(.)"' "$r"
             fi
             echo
-            echo "Comment on this pull request to have the factory revise the memento change or answer a question."
+            echo "Comment on this pull request, or on issue #${ISSUE}, to have the factory revise the memento change or answer a question."
             echo
             echo "Closes #${ISSUE}"
             echo
             echo "<!-- factory-issue: ${ISSUE} -->"
           } > "$RUNNER_TEMP/factory/pr.md"
           title="$(jq -r '.title' "$m")"
-          # The label `factory` lets a comment on the pull request start a revision round.
-          gh label create "factory" --color 0E8A16 --description "The factory works on it." 2>/dev/null || true
+          # The label factory:build lets a comment on the pull request start a revision round.
           pr="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')"
           if [ -n "$pr" ]; then
-            gh pr edit "$pr" --title "$title" --body-file "$RUNNER_TEMP/factory/pr.md" --add-label factory
+            gh pr edit "$pr" --title "$title" --body-file "$RUNNER_TEMP/factory/pr.md" --add-label factory:build
           else
             gh pr create --head "$BRANCH" --base "${{ github.event.repository.default_branch }}" --title "$title" \
-              --body-file "$RUNNER_TEMP/factory/pr.md" --label factory
+              --body-file "$RUNNER_TEMP/factory/pr.md" --label factory:build
             pr="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')"
           fi
           notes="$(jq '.notes | length' "$RUNNER_TEMP/factory/review.json")"
@@ -915,7 +907,7 @@ jobs:
             echo
             echo "The code is being regenerated. The factory comments here when the preview is ready."
           } > "$f/comment.md"
-          gh pr comment "$PR" --body-file "$f/comment.md"
+          gh issue comment "$REPLY" --body-file "$f/comment.md"
           notes="$(jq '.notes | length' "$f/review.json")"
           node "$t/status.mjs" "$ISSUE" 4 success "approved with ${notes} note(s); revision ${REVISION} of pull request #${PR}"
     outputs:
@@ -966,6 +958,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       PR: ${{ needs.gate.outputs.pr }}
+      REPLY: ${{ needs.gate.outputs.reply }}
+      ISSUE: ${{ needs.gate.outputs.issue }}
       REVISION: ${{ needs.triage.outputs.revision }}
       COMMIT: ${{ needs.pull-request.outputs.commit }}
       REGENERATE: ${{ needs.regenerate.result }}
@@ -984,11 +978,30 @@ jobs:
           elif [ "$PREVIEW" != success ]; then
             body="🔴 ${what} is regenerated, but its preview failed. See [the run](${RUN_URL})."
           elif [ -n "$URL" ]; then
-            body="🟢 **${what} is ready to try: ${URL}**"
+            body="🟢 **${what} is ready to try: ${URL}**"$'\n\n'"When you are happy with it, add the label \`factory:ship\` to issue #${ISSUE} to put it live."
           else
-            body="🟢 ${what} is ready: the **Preview** section of the pull request says how to run its image."
+            body="🟢 ${what} is ready: the **Preview** section of pull request #${PR} says how to run its image."$'\n\n'"When you are happy with it, add the label \`factory:ship\` to issue #${ISSUE} to put it live."
           fi
-          gh pr comment "$PR" --body "$body"
+          gh issue comment "$REPLY" --body "$body"
+
+  # factory:ship by the starter: factory-production checks the image, merges the pull request and deploys it. (A merge
+  # with the workflow token starts no workflow, so production is called from here.) One deployment at a time, with the
+  # merges that start factory-production by themselves.
+  ship:
+    needs: gate
+    if: needs.gate.outputs.mode == 'ship'
+    concurrency:
+      group: factory-production
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    uses: ./.github/workflows/factory-production.yml
+    with:
+      pr: ${{ needs.gate.outputs.pr }}
+      shipper: ${{ needs.gate.outputs.starter }}
+    secrets: inherit
 
   failed:
     needs: [gate, triage, report, memento, memento-check, memento-review, hand-over, pull-request]
@@ -1001,6 +1014,7 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       ISSUE: ${{ needs.gate.outputs.issue }}
       PR: ${{ needs.gate.outputs.pr }}
+      REPLY: ${{ needs.gate.outputs.reply }}
       DECISION: ${{ needs.triage.outputs.decision }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
@@ -1018,7 +1032,7 @@ jobs:
             (needs.triage.outputs.decision == 'implement' || needs.triage.outputs.decision == 'revise') && '2' || '1' }}
         run: |
           if [ -n "$PR" ] && [ "$DECISION" != revise ]; then
-            gh pr comment "$PR" --body "🔴 The factory could not answer the review. See [the run]($RUN_URL); comment again to retry."
+            gh issue comment "$REPLY" --body "🔴 The factory could not answer the comment. See [the run]($RUN_URL); comment again to retry."
           else
             node .github/factory/status.mjs "$ISSUE" "$STEP" failure "see the run"
           fi

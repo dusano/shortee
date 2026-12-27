@@ -10,22 +10,27 @@ The factory runs as GitHub Actions, with [Claude Code](https://claude.com/claude
 
 ## How a change happens
 
+Everything happens on the issue: you never need to open the pull request.
+
 1. **Open an issue** that says what the app should do differently, for example
-   *"Show the number of short URLs created on the home page"*.
-2. **Add the label `factory`.** Only users who can write to the repository can add it.
+   *"Show the number of short URLs created on the home page"*. If you can start the factory, it comments how.
+2. **Add the label `factory:build`.** Anyone with the role Triage or higher can add it. Whoever adds it is the
+   issue's **starter**.
 3. **Follow the run on the issue.** The factory's first comment on the issue is the run's status. It edits that
    comment at each step (🟡 running, 🟢 done, ⏸️ waiting, ⚫ skipped, 🔴 failed), and links to the run.
-   - If the request leaves a rule open, the factory **asks questions** in a comment. Answer in a comment
-     (for example `1a, 2b`, or in your own words), and it continues.
+   - If the request leaves a rule open, the factory **asks questions** in a comment, with the label
+     `factory:needs-answers`. Answer in a comment (for example `1a, 2b`, or in your own words), and it continues.
    - If the request needs a developer (architecture, security, too big), it **hands the issue over** with the
      label `factory:needs-developer`, and says why.
-4. **Review the pull request.** It has the memento change, the details the factory decided, the notes of its review,
-   the regeneration with its test results, and a **Preview** section: try the app online, or run its image locally.
-   - **Comment on the pull request** to have the factory change it, for example *"The disclaimer should be at the
-     bottom of the page"*. See [Review feedback](#review-feedback).
-5. **Merge the pull request** to approve it. Merging is the signal for production (step ⑦).
+4. **Try the change.** When the preview is ready, the status gives its link (or how to run it locally).
+   - **Comment on the issue** to have the factory change it, for example *"The disclaimer should be at the bottom of
+     the page"*. See [Feedback](#feedback).
+5. **Add the label `factory:ship`** to put it live. Only the starter can: the factory merges the pull request and
+   deploys it (step ⑦). A maintainer can also merge the pull request from GitHub, which deploys it the same way.
 
-You get two emails per run: one when the status comment is created, and one when the run ends (or fails).
+The comments that count are those of the issue author and of the starter. The rules are the same for everyone,
+maintainers included. You get two emails per run: one when the status comment is created, and one when the run ends
+(or fails).
 
 ## The steps
 
@@ -37,29 +42,49 @@ You get two emails per run: one when the status comment is created, and one when
 | ④ memento review | A second Claude Code session reviews the change: is it dangerous, unwanted or wrong? When it approves, the factory opens the pull request on the branch `factory/issue-<number>`. | `factory-issue` |
 | ⑤ regeneration | Claude Code regenerates the code with the rs-toolkit regeneration engine. The factory runs the unit and conformance tests itself, and keeps the tested code as the artifact `code-<commit>`. | [`factory-regenerate`](.github/workflows/factory-regenerate.yml) |
 | ⑥ preview | The tested code is built into an image for `linux/amd64` and `linux/arm64` and pushed to the GitHub Container Registry, then run on the preview host, if there is one. | [`factory-preview`](.github/workflows/factory-preview.yml) |
-| ⑦ production | Waits for the merge. After it, the merged image goes to production. | [`factory-production`](.github/workflows/factory-production.yml) |
+| ⑦ production | Waits for `factory:ship` (or a merge). Then the previewed image goes to production. | [`factory-production`](.github/workflows/factory-production.yml) |
 
-Every step starts from an issue with the label `factory`. Pull requests of developers and changes to the factory
+Every step starts from an issue with the label `factory:build`. Pull requests of developers and changes to the factory
 itself are not regenerated.
 
-## Review feedback
+## Feedback
 
-A comment on an open pull request of the factory starts a **revision round**, if it comes from the issue author or a
-maintainer. The factory reacts with 👀, reads the new comment together with the issue, the earlier review, reviews
-and comments on lines of the diff, and decides:
+While the factory's pull request is open, a comment by the issue author or the starter on the issue (or on the pull
+request) starts a **revision round**. The factory reacts with 👀, reads the new comment together with the issue, the
+earlier comments, reviews and comments on lines of the diff, and decides:
 
 - **Revise.** Steps ② to ⑥ run again on the pull request's branch. The memento check and the memento review check the
   whole change of the pull request. The revision is a new commit (never a force push), listed in the pull request's
-  **Revisions** section. The factory replies with what it changed, then comments again when the new preview is
-  ready. The issue's status starts again at ①.
+  **Revisions** section. The factory replies where you commented with what it changed, then comments again when the
+  new preview is ready. The issue's status starts again at ①.
 - **Reply.** The comment is a question, asks for something the memento already does, or is unclear: the factory
-  answers on the pull request, and changes nothing.
+  answers, and changes nothing.
 - **Hand over.** The comment needs a developer (architecture, security, too big): the issue gets the label
   `factory:needs-developer`.
 
 A newer comment cancels the round that is running. After 5 rounds on one pull request, the factory hands it to a
-developer. Only a comment in the pull request's conversation starts a round: a review, or a comment on a line of the
-diff, is read with the next one. To stop the rounds, remove the label `factory` from the issue or the pull request.
+developer. Only a comment starts a round: a review, or a comment on a line of the diff, is read with the next one. To
+stop the rounds, remove the label `factory:build` from the issue.
+
+## Labels
+
+| Label | Who adds it | What it does |
+|---|---|---|
+| `factory:build` | a person with the role Triage or higher | starts the factory on the issue; that person is the starter |
+| `factory:ship` | the starter | merges the factory's pull request and deploys it; the factory removes it from anyone else, and says why |
+| `factory:needs-answers` | the factory | the factory waits for answers to its questions |
+| `factory:needs-developer` | the factory | the factory handed the issue to a developer |
+
+The factory creates the labels, with these names and descriptions, the first time an issue is opened (and renames
+the labels `factory` and `factory:needs-info` of earlier versions).
+
+## Giving people access
+
+To let someone change the app by themselves, give them the role **Triage** on the repository (in an organization, a
+team with that role is easiest). They can then open issues, start the factory with `factory:build`, steer it with
+comments, and ship it with `factory:ship`. They cannot push, merge from GitHub, run workflows or read secrets, and they
+change the app only through the memento, which the memento check and the memento review guard. Their runs use your
+Anthropic API key: set a spending limit on it. `shortee-reset` stays with maintainers (it needs the role Write).
 
 ## Images, previews and production
 
@@ -107,14 +132,8 @@ pull request was merged in between), ⑦ is 🔴 and nothing is deployed.
    `-R` names your repository. Without it, `gh` picks one from the folder you are in, and in a clone of a fork that
    can be the original repository. Each `gh` command here has it.
 
-4. **Create the label `factory`:**
-
-   ```sh
-   gh label create factory -R <owner>/<repo> --description "The factory works on this issue."
-   ```
-
-   The factory creates `factory:needs-info` and `factory:needs-developer` itself.
-5. **Open an issue and add the label `factory`.** The first run creates the image package in the GitHub Container
+4. **Open an issue.** The factory creates its labels and comments how to start it.
+5. **Add the label `factory:build`.** The first run creates the image package in the GitHub Container
    Registry. A package of a public repository is usually public. If yours is not, and you want a preview host (which
    pulls the image without a login), make it public: your profile → **Packages** → the package → **Package settings**
    → **Change visibility** → **Public**.
@@ -148,9 +167,11 @@ gh workflow run shortee-reset -R <owner>/<repo>                                 
 
 ## Security
 
-- **Who can start it:** only users who can write to the repository can add the label `factory`. Only the comments
-  of the issue author and of maintainers, on the issue and on its pull request, reach Claude Code, and only theirs
-  start a revision round.
+- **Who can start it:** only users with the role Triage or higher can add labels, so only they can start the factory
+  with `factory:build`, and only the starter can ship with `factory:ship`. Only the comments of the issue author and
+  of the starter, on the issue and on its pull request, reach Claude Code, and only theirs start a revision round.
+- **What Triage users can do:** start, steer and ship through the factory; nothing else (no push, no merge from
+  GitHub, no workflows, no secrets).
 - **What Claude Code can do:** the jobs that run Claude Code have no GitHub token and can only read the repository.
   The API key is kept out of the commands it runs, which run in a sandbox. Separate jobs check what it wrote (a valid
   decision, a memento change that passes the check) before writing it to the issue or the repository.

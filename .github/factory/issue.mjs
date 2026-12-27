@@ -1,10 +1,10 @@
 // Builds the input of the triage (step ①) and the memento change (step ②) from a GitHub issue, and counts the round of the run.
 //
 // The file holds the title and text of the issue and the comments that followed, oldest first. Only comments
-// that the factory can trust are kept: those of the issue author, those of users who can write to the
-// repository, and the questions of the factory itself. Status comments of the factory are left out.
+// that the factory can trust are kept: those of the issue author, those of the starter (who last added the label
+// factory:build), and the questions of the factory itself. Status comments of the factory are left out.
 //
-// The round is 1 + the number of question comments of the factory since the label `factory` was last added:
+// The round is 1 + the number of question comments of the factory since the label factory:build was last added:
 // adding the label again starts the count again (the earlier questions and answers stay in the file).
 //
 // Usage: node issue.mjs <issue number> <output file>
@@ -36,14 +36,9 @@ const issue = await api(`/issues/${number}`);
 const comments = await all(`/issues/${number}/comments`);
 const events = await all(`/issues/${number}/events`);
 
-const writers = new Map();
-async function canWrite(login) {
-  if (!writers.has(login)) {
-    const { permission } = await api(`/collaborators/${login}/permission`).catch(() => ({ permission: 'none' }));
-    writers.set(login, ['admin', 'maintain', 'write'].includes(permission));
-  }
-  return writers.get(login);
-}
+const added = events.filter((e) => e.event === 'labeled' && e.label?.name === 'factory:build');
+const starter = added.length ? (added[added.length - 1].actor?.login ?? '') : '';
+const same = (a, b) => !!a && a.toLowerCase() === (b ?? '').toLowerCase();
 
 const isQuestions = (c) => c.user.type === 'Bot' && c.body?.startsWith(QUESTIONS_MARKER);
 
@@ -51,14 +46,13 @@ const kept = [];
 for (const c of comments) {
   if (isQuestions(c)) {
     kept.push({ who: 'the factory (its questions)', body: c.body.replace(QUESTIONS_MARKER, '').trim() });
-  } else if (c.user.type !== 'Bot' && (c.user.login === issue.user.login || (await canWrite(c.user.login)))) {
-    const role = c.user.login === issue.user.login ? 'the issue author' : 'a maintainer';
+  } else if (c.user.type !== 'Bot' && (same(c.user.login, issue.user.login) || same(c.user.login, starter))) {
+    const role = same(c.user.login, issue.user.login) ? 'the issue author' : 'who started the factory on the issue';
     kept.push({ who: `${c.user.login} (${role})`, body: c.body ?? '' });
   }
 }
 
-const labelled = events.filter((e) => e.event === 'labeled' && e.label?.name === 'factory').map((e) => e.created_at);
-const since = labelled.length ? labelled[labelled.length - 1] : '';
+const since = added.length ? added[added.length - 1].created_at : '';
 const round = 1 + comments.filter((c) => isQuestions(c) && c.created_at >= since).length;
 
 const text = [

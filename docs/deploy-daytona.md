@@ -52,7 +52,7 @@ keeps it.
    **Change visibility** → **Public**. A package that the factory creates from a public repository is usually public
    already.
 
-The next `factory` issue gets an online preview. To go back to local images only, remove the variable:
+The next issue with `factory:build` gets an online preview. To go back to local images only, remove the variable:
 `gh variable delete PREVIEW_HOST -R <owner>/<repo>`.
 
 ## Limits and costs

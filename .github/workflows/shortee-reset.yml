@@ -276,7 +276,7 @@ jobs:
             # ⑦ of its run waited for the merge, which will not come.
             [ -n "$issue" ] && node .github/factory/status.mjs --if-exists "$issue" 7 skipped "pull request #$pr was closed without merging (shortee-reset)"
           done
-          for issue in $(for label in factory factory:needs-info factory:needs-developer; do
+          for issue in $(for label in factory:build factory:ship factory:needs-answers factory:needs-developer; do
                            gh issue list --state open --label "$label" --limit 200 --json number --jq '.[].number'
                          done | sort -un); do
             gh issue close "$issue" --reason "not planned" --comment "$note" > /dev/null && issues="$issues #$issue" \
