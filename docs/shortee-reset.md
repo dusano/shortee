@@ -42,8 +42,8 @@ A reset:
 1. **cancels the factory runs** that are still going, so that none of them changes anything afterwards;
 2. **restores `memento/`** on the main branch to the baseline, with a new commit. Nothing is force-pushed, so the
    history of the main branch keeps each demo;
-3. **closes the factory's open pull requests** (branches `factory/…`) **and open issues** (labels `factory`,
-   `factory:needs-info`, `factory:needs-developer`), with a comment that says so, and deletes the branches `factory/…`;
+3. **closes the factory's open pull requests** (branches `factory/…`) **and open issues** (labels `factory:build`,
+   `factory:ship`, `factory:needs-answers`, `factory:needs-developer`), with a comment that says so, and deletes the branches `factory/…`;
 4. **removes the previews** on the preview host, if there is one ([Daytona](deploy-daytona.md): every sandbox and
    snapshot of this repository);
 5. **deploys the baseline's image to production**, if there is a production host and the baseline records an image.

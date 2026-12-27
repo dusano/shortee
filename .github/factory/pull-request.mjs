@@ -1,13 +1,13 @@
 // Builds the input of a revision round from the review of a factory pull request, and counts the rounds.
 //
-// A revision round starts when the issue author or a maintainer comments on an open pull request of the factory. The
-// file holds the pull request (its title, its description and its commits) and the review, oldest first: comments
-// on the pull request, the text of reviews, and comments on lines of the diff (with the lines they are on). Only what
-// the factory can trust is kept: what the issue author and users who can write to the repository wrote, and the
-// replies of the factory itself. What came after the last reply of the factory is marked as new: that is what the
-// round answers.
+// A revision round starts when the issue author or the starter (who added the label factory:build) comments on the
+// open pull request of the factory, or on its issue. The file holds the pull request (its title, its description and
+// its commits) and the review, oldest first: comments on the pull request, the text of reviews, comments on lines of
+// the diff (with the lines they are on), and comments on the issue since the pull request was opened. Only what the
+// factory can trust is kept: what the issue author and the starter wrote, and the replies of the factory itself.
+// What came after the last reply of the factory is marked as new: that is what the round answers.
 //
-// Every round ends with one reply of the factory on the pull request, which starts with
+// Every round ends with one reply of the factory, on the pull request or on the issue, which starts with
 //   <!-- factory-round revision <n> -->   (the memento was revised: revision <n>)
 //   <!-- factory-round reply -->          (an answer, with no change)
 // and is how rounds are counted.
@@ -57,28 +57,28 @@ async function main() {
   const reviews = await all(`/pulls/${pr}/reviews`);
   const lineComments = await all(`/pulls/${pr}/comments`);
   const commits = await all(`/pulls/${pr}/commits`);
+  // The comments on the issue since the pull request was opened: feedback given on the issue.
+  const issueComments = (await all(`/issues/${issueNumber}/comments`)).filter((c) => c.created_at >= pull.created_at);
+  const events = await all(`/issues/${issueNumber}/events`);
+  const added = events.filter((e) => e.event === 'labeled' && e.label?.name === 'factory:build');
+  const starter = added.length ? (added[added.length - 1].actor?.login ?? '') : '';
+  const same = (a, b) => !!a && a.toLowerCase() === (b ?? '').toLowerCase();
 
-  const writers = new Map();
-  const canWrite = async (login) => {
-    if (!writers.has(login)) {
-      const { permission } = await api(`/collaborators/${login}/permission`).catch(() => ({ permission: 'none' }));
-      writers.set(login, ['admin', 'maintain', 'write'].includes(permission));
-    }
-    return writers.get(login);
-  };
   const who = async (user) => {
     if (!user || user.type === 'Bot') return null;
-    if (user.login === issue.user.login) return `${user.login} (the issue author)`;
-    return (await canWrite(user.login)) ? `${user.login} (a maintainer)` : null;
+    if (same(user.login, issue.user.login)) return `${user.login} (the issue author)`;
+    return same(user.login, starter) ? `${user.login} (who started the factory on the issue)` : null;
   };
 
   const items = [];
-  for (const c of comments) {
-    if (isRound(c)) {
-      items.push({ at: c.created_at, heading: 'Reply of the factory', body: c.body.replace(/^<!--.*?-->\s*/, '') });
-    } else {
-      const author = await who(c.user);
-      if (author) items.push({ at: c.created_at, heading: `Comment by ${author}`, body: c.body ?? '' });
+  for (const [list, where] of [[comments, 'on the pull request'], [issueComments, 'on the issue']]) {
+    for (const c of list) {
+      if (isRound(c)) {
+        items.push({ at: c.created_at, heading: `Reply of the factory ${where}`, body: c.body.replace(/^<!--.*?-->\s*/, '') });
+      } else {
+        const author = await who(c.user);
+        if (author) items.push({ at: c.created_at, heading: `Comment by ${author} ${where}`, body: c.body ?? '' });
+      }
     }
   }
   for (const r of reviews) {
@@ -103,7 +103,7 @@ async function main() {
   }
   items.sort((a, b) => a.at.localeCompare(b.at));
 
-  const rounds = comments.filter(isRound);
+  const rounds = [...comments, ...issueComments].filter(isRound).sort((a, b) => a.created_at.localeCompare(b.created_at));
   const since = rounds.length ? rounds[rounds.length - 1].created_at : '';
   const earlier = items.filter((i) => i.at <= since);
   const fresh = items.filter((i) => i.at > since);
@@ -130,7 +130,7 @@ async function main() {
     '',
   ].join('\n');
   writeFileSync(outFile, text);
-  const { revisions } = count(comments);
+  const { revisions } = count([...comments, ...issueComments]);
   console.log(`round=${rounds.length + 1}`);
   console.log(`revision=${revisions + 1}`);
 }
