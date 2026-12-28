@@ -17,9 +17,9 @@ base:
 
 - :ShortenForm: is the form on the home page, below the hero, with browser autocomplete off.
   - URL field: label `URL` followed by a red `*`, input named `url`, type `url`, required
-  - a `Submit` button in :PrimaryColor:, right-aligned
+  - a `Shorten it` button in :PrimaryColor:, right-aligned
 
-- :ResultArea: is the area below :ShortenForm: that shows the outcome of the last submission.
+- :ResultArea: is the area below the hero, and below :ShortenForm: when the page has it, that shows the outcome of the last submission.
 
 - :GeneratedAlias: is 10 random characters, each one of `A`-`Z`, `a`-`z`, `0`-`9`.
 
@@ -60,14 +60,14 @@ base:
 
 # create-short-url
 `GET /` shows :ShortenForm: below the hero, with the URL field empty and :ResultArea: empty; submitting it with a valid URL stores a new :ShortUrl:.
-- While a submission is pending, the `Submit` button is disabled and shows a spinner.
+- While a submission is pending, the `Shorten it` button is disabled and shows a spinner.
 - `url` is the URL field value with surrounding whitespace removed.
 - `alias` is a new :GeneratedAlias: that no :ShortUrl: has yet.
 - :ResultArea: shows a success :Alert: `Your new URL has been created successfully!`.
-- The URL field is then empty.
+- The page with the success :Alert: does not contain :ShortenForm:.
 
 # validate-input
-:ShortenForm: rejects an invalid URL field value: nothing is stored and the URL field keeps the submitted value.
+:ShortenForm: rejects an invalid URL field value: nothing is stored, and the page still shows :ShortenForm:, with the submitted value in the URL field.
 - A value that, after removing surrounding whitespace, is not an absolute URL starting with `http://` or `https://`, in upper or lower case: :ResultArea: stays empty, the message `URL does not have a valid format` shows in red under the URL field, and the URL field has `aria-invalid="true"` and a red outline.
 - A URL whose origin equals :BaseUrl:: :ResultArea: shows an error :Alert: `Invalid host`.
 
@@ -87,3 +87,9 @@ Every :ShortUrl: outlives the running :App:: after a restart, or once another ve
 - This includes a stored `url` that :ShortenForm: rejects, e.g. `mailto:someone@example.com`.
 - The success :Alert: shows only once the :ShortUrl: is stored.
 - When a :ShortUrl: cannot be stored, the response is HTTP 500 without a :ShortenedUrl:, and :App: keeps running.
+
+# shorten-another
+After a successful submission, :ResultArea: ends with a link `Shorten another` to `/`, below the `New URL` entry.
+- It opens in the same tab.
+- It looks like the `Shorten it` button: in :PrimaryColor:, right-aligned.
+- It is not shown on `GET /` or after a rejected submission.

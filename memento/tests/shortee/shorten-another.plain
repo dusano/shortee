@@ -1,0 +1,14 @@
+---
+module: shortee
+func_id: shorten-another
+---
+
+***conformance tests***
+
+# link-after-result
+After creating a short URL for `https://example.com/first`, the page has a link `Shorten another` with `href="/"`, after the `New URL` entry and before the `<footer>`.
+
+# no-link-on-home-page
+`GET /` shows no link `Shorten another`.
+
+***acceptance tests***
