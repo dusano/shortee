@@ -12,8 +12,8 @@ When a pull request of the factory is merged, the workflow `factory-production`:
 2. checks that the image was regenerated from the memento that is now on main: from the last commit of the pull
    request, with no other change to the memento merged in between. If not, it deploys nothing and marks ⑦ failed;
 3. points the Railway service at the image and deploys it, waits until the deployment is live and the app answers;
-4. marks ⑦ of the issue: 🟢 live at the address (with a comment, so that whoever follows the issue hears of it), or
-   🔴 with a link to the run.
+4. marks ⑦ of the issue: 🟢 live at the address (with a comment that asks the person who asked for the change to try it
+   and close the issue), or 🔴 with a link to the run.
 
 The run also appears as a deployment to the environment **production** of the repository on GitHub, with the address.
 
