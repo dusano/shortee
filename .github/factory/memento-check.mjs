@@ -151,10 +151,8 @@ function content(root, label) {
   return result;
 }
 
-function short(text) {
-  const line = text.replace(/\s+/g, ' ');
-  return line.length > 90 ? `${line.slice(0, 87)}...` : line;
-}
+// In full: the comment that hands the issue to a developer shows it.
+const oneLine = (text) => text.replace(/\s+/g, ' ');
 
 function compare(before, after, files, base, head) {
   const result = {
@@ -177,8 +175,8 @@ function compare(before, after, files, base, head) {
 
   for (const [name, items] of after.fixed) {
     const old = before.fixed.get(name);
-    for (const item of items) if (!old.has(item)) violation(`${name}: added or changed: ${short(item)}`);
-    for (const item of old) if (!items.has(item)) violation(`${name}: removed or changed: ${short(item)}`);
+    for (const item of items) if (!old.has(item)) violation(`${name}: added or changed: ${oneLine(item)}`);
+    for (const item of old) if (!items.has(item)) violation(`${name}: removed or changed: ${oneLine(item)}`);
   }
 
   for (const item of after.definitions) if (!before.definitions.has(item)) result.definitions.added++;
