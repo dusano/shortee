@@ -527,7 +527,9 @@ jobs:
         env:
           SPEC: ${{ steps.setup.outputs.spec }}
         run: |
-          set -uo pipefail
+          # GitHub runs this with bash -e: without +e, a refused change would end the step before its result is written,
+          # and the issue would never be handed to a developer.
+          set +e -uo pipefail
           out="$RUNNER_TEMP/factory"
           node "$RUNNER_TEMP/tools/memento-check.mjs" --json "$out/check.json" 2>&1 | tee "$out/check.txt"
           code="${PIPESTATUS[0]}"
@@ -725,6 +727,8 @@ jobs:
                 echo
                 jq -r '.notes[] | "- \(.)"' "$f/review.json"
               fi
+            fi
+            if [ "$STATUS" != escalate ]; then
               echo
               echo "The change is in the artifact \`memento\` of [the run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
             fi
