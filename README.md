@@ -27,6 +27,8 @@ Everything happens on the issue: you never need to open the pull request.
      the page"*. See [Feedback](#feedback).
 5. **Add the label `factory:ship`** to put it live. Only the starter can: the factory merges the pull request and
    deploys it (step ⑦). A maintainer can also merge the pull request from GitHub, which deploys it the same way.
+6. **Try it live, and close the issue** if you are happy with it. The factory does not close it. For a further change,
+   open a new issue: the factory does not act on comments once the change is merged.
 
 The comments that count are those of the issue author and of the starter. The rules are the same for everyone,
 maintainers included. You get two emails per run: one when the status comment is created, and one when the run ends

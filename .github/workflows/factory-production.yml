@@ -253,6 +253,7 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ needs.merge.outputs.issue }}
           TARGET: ${{ needs.merge.outputs.issue || needs.merge.outputs.number }}
           MERGED: ${{ needs.merge.outputs.merged }}
           HOST: ${{ vars.PRODUCTION_HOST }}
@@ -261,7 +262,11 @@ jobs:
         run: |
           if [ "$OK" = true ]; then
             # --final: a comment of its own, so that whoever follows the issue hears that it is live.
-            node .github/factory/status.mjs --final --if-exists "$TARGET" 7 success "live at $URL; $MERGED"
+            # It says what is left to do: the person who asked closes the issue. A comment on a shipped issue starts
+            # nothing (its pull request is merged), so a further change needs a new issue.
+            next=""
+            [ -z "$ISSUE" ] || next=". **Try it there: if you are happy with it, close this issue. If not, open a new issue that says what to change.**"
+            node .github/factory/status.mjs --final --if-exists "$TARGET" 7 success "live at $URL; $MERGED$next"
           else
             node .github/factory/status.mjs --if-exists "$TARGET" 7 failure "$MERGED; the deployment to $HOST failed; see the run"
           fi
