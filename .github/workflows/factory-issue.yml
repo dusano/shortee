@@ -3,7 +3,8 @@
 #
 # Who: a person with the role triage or higher (they can add labels) starts the factory on an issue with the label
 # `factory:build`, and becomes its starter. The comments that count are those of the issue author and of the starter.
-# A person who can add labels and opens an issue without `factory:build` gets a comment that says how to start it.
+# A person who can add labels and opens an issue without `factory:build` gets a comment that says how to start it; anyone
+# else gets one that says how to get access.
 # The rules are the same for everyone, maintainers included (.github/factory/gate.mjs).
 #
 # A run starts when `factory:build` is added to an issue, or when the issue author or the starter comments on an issue
@@ -80,7 +81,7 @@ env:
   FACTORY_DEVELOPER: ${{ vars.FACTORY_DEVELOPER }}
 
 jobs:
-  # A person who can start the factory opens an issue without factory:build: tell them how.
+  # A person opens an issue without factory:build: tell them how to start the factory, or how to get access to it.
   welcome:
     if: >-
       github.event_name == 'issues' && github.event.action == 'opened' && github.event.sender.type != 'Bot' &&
@@ -105,7 +106,18 @@ jobs:
           set -euo pipefail
           role="$(gh api "repos/${GH_REPO}/collaborators/${AUTHOR}/permission" --jq '.role_name // .permission' 2>/dev/null || echo none)"
           echo "${AUTHOR}: ${role}"
-          case "$role" in admin|maintain|write|triage) ;; *) echo "${AUTHOR} cannot start the factory."; exit 0 ;; esac
+          case "$role" in
+            admin|maintain|write|triage) ;;
+            *)
+              echo "${AUTHOR} cannot start the factory."
+              gh issue comment "$ISSUE" --body-file - <<'EOF'
+          👋 **Thanks for the idea!** Only authorized users can have the software factory build an issue. If you'd like access, contact the maintainers of this repository: a comment on this issue is enough.
+
+          If they give you access, add the label **`factory:build`** to this issue to start. A maintainer can also start it for you.
+          EOF
+              exit 0
+              ;;
+          esac
           gh issue comment "$ISSUE" --body-file - <<'EOF'
           👋 **Want the factory to build this?** Add the label **`factory:build`** to this issue.
 

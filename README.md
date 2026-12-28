@@ -112,6 +112,9 @@ comments, and ship it with `factory:ship`. They cannot push, merge from GitHub, 
 change the app only through the memento, which the memento check and the memento review guard. Their runs use your
 Anthropic API key: set a spending limit on it. `shortee-reset` stays with maintainers (it needs the role Write).
 
+Anyone else who opens an issue gets a comment that only authorized users can use the factory, and how to ask for access. A
+maintainer can also start the factory on their issue.
+
 ## Images, previews and production
 
 Step ⑥ builds the image of the code with [`deploy/Dockerfile`](deploy/Dockerfile) and pushes it to
