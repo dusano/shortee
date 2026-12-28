@@ -8,7 +8,7 @@ base:
 
 ***definitions***
 
-- :ShortUrl: is a stored mapping from an alias to a URL, kept in the memory of the :App: server process; all are lost when :App: restarts.
+- :ShortUrl: is a permanently stored mapping from an alias to a URL; it is never changed or deleted.
   - `url`: the target URL
   - `alias`: unique across all :ShortUrl: items
   - `createdAt`: creation time, millisecond precision
@@ -25,11 +25,36 @@ base:
 
 ***implementation reqs***
 
-- :ShortUrl: items live in one in-memory `Map` keyed by alias; nothing is written to disk.
+- :ShortUrl: items are kept in the file `links.jsonl` in the directory that the environment variable `DATA_DIR` names (default `data` in the working directory), created when missing.
+
+- `links.jsonl` is UTF-8 text with one JSON object per line, each line ending with `\n`; the line of a :ShortUrl: has exactly the fields of the example [resources/links.jsonl](resources/links.jsonl).
+  - `shortUrl` is the :ShortenedUrl: at creation.
+  - `createdAt` is in UTC, in the format of the example.
+
+- `links.jsonl` only grows: lines are appended, one at a time, and no existing byte is changed or removed.
+
+- A new :ShortUrl: is stored once its line is written and flushed to the disk (`fsync`); only then can it redirect and does the response go out.
+
+- A line always starts on a new line: when `links.jsonl` does not end with `\n`, at start or after a failed write, a `\n` is appended first.
+
+- At start, before it accepts requests, :App: reads `links.jsonl` into one in-memory `Map` keyed by alias, which answers the redirects.
+  - Unknown fields are ignored, and so are lines with another `type`.
+  - When an alias has several lines, the first one counts.
+  - A line that is not valid JSON is skipped, with a warning in the log that names its line number.
+
+- :App: exits with an error at start when it cannot read `links.jsonl` or open it for appending.
+
+- :UnitTests: use a temporary directory as `DATA_DIR`.
 
 - :ShortenForm: is a plain HTML form that `POST`s to `/`; the response is the home page showing the outcome, so it works without JavaScript.
 
 - The copy uses the browser Clipboard API.
+
+***test reqs***
+
+- :ConformanceTests: of `keep-links` do not use the :App: at :BaseUrl:: each starts its own with `node dist/server.js` in the working directory of the test run, on a free port, with `APP_BASE_URL` set to that port's origin and a temporary `DATA_DIR`, and stops it at the end. A restart keeps the port and `DATA_DIR`.
+
+- :ConformanceTests: that start :App: with a prepared `links.jsonl` write its lines themselves, in the format that the implementation reqs give, not with code of :App:.
 
 ***functional specs***
 
@@ -56,3 +81,8 @@ Below the success :Alert:, :ResultArea: shows two entries, separated by horizont
 
 # redirect-alias
 `GET /<alias>` for a :ShortUrl: returns HTTP 308 with the `Location` header set to its `url`; when no :ShortUrl: has that alias, it returns the same HTTP 404 `Page not found` page as any unknown path.
+
+# keep-links
+Every :ShortUrl: outlives the running :App:: after a restart, or once another version of :App: replaces it, `GET /<alias>` still redirects to its `url`.
+- The success :Alert: shows only once the :ShortUrl: is stored.
+- When a :ShortUrl: cannot be stored, the response is HTTP 500 without a :ShortenedUrl:, and :App: keeps running.

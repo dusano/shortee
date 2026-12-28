@@ -73,6 +73,10 @@ if curl -s -o /dev/null "$APP_URL/"; then
 fi
 STAGED_TESTS_FOLDER="$WORKING_FOLDER/conformance_tests"
 APP_PID=""
+# The links of the tests go to an empty folder of their own, removed on exit.
+DATA_DIR="$(mktemp -d "${TMPDIR:-/tmp}/shortee_data.XXXXXX")" || exit $UNRECOVERABLE_ERROR_EXIT_CODE
+export DATA_DIR
+echo "DATA_DIR: $DATA_DIR"
 cleanup() {
   if [ -n "$APP_PID" ]; then
     echo "Stopping app (pid $APP_PID)"
@@ -80,7 +84,7 @@ cleanup() {
     kill "$APP_PID" 2>/dev/null
     wait "$APP_PID" 2>/dev/null
   fi
-  rm -rf "$STAGED_TESTS_FOLDER" "$WORKING_FOLDER/vitest.conformance.config.mjs"
+  rm -rf "$STAGED_TESTS_FOLDER" "$WORKING_FOLDER/vitest.conformance.config.mjs" "$DATA_DIR"
 }
 trap cleanup EXIT
 # The server is started with node directly, so the pid is the server itself and the kill reaches it.

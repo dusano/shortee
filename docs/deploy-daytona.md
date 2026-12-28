@@ -15,6 +15,9 @@ When the factory has built the image of a pull request (step ⑥), it:
 The preview keeps running while its pull request is open. Once the pull request is closed or merged, the next preview
 of any pull request removes it, with its snapshot.
 
+A preview keeps the short URLs created in it only for itself: each new version of the pull request starts with none, and
+it never sees the ones in production.
+
 ## The warning page
 
 The first time a browser opens a preview address, Daytona shows a page **Preview URL Warning**. Choose

@@ -17,12 +17,14 @@ When a pull request of the factory is merged, the workflow `factory-production`:
 
 The run also appears as a deployment to the environment **production** of the repository on GitHub, with the address.
 
-The app keeps its short URLs in memory, so each deployment starts with none.
+The app keeps its short URLs on a volume of the service, so they survive each deployment. Before it deploys, the factory
+checks that the volume is there, and deploys nothing without it. Railway never runs two deployments on one volume, so the
+app does not answer for a moment during each deployment.
 
 ## Set it up
 
-1. **Choose a plan.** On the free plan, Railway puts a service to sleep after a few minutes without traffic, and the
-   app would lose its data. The Hobby plan ($5 a month, which includes $5 of usage) keeps it running; this app uses
+1. **Choose a plan.** On the free plan, Railway puts a service to sleep after a few minutes without traffic, so the
+   next short URL is slow to open. The Hobby plan ($5 a month, which includes $5 of usage) keeps it running; this app uses
    about $1 of it.
 2. **Create the service** from an image the factory has already built:
    1. In Railway, **New Project** → **Empty Project**, then **Create** → **Docker Image**.
@@ -38,8 +40,12 @@ The app keeps its short URLs in memory, so each deployment starts with none.
       | `PORT` | `8080` |
       | `NODE_ENV` | `production` |
       | `APP_BASE_URL` | the address of the app, for example `https://shortee.io` |
+      | `RAILWAY_RUN_UID` | `0`: Railway mounts volumes as root, so without it the app cannot write to its volume |
 
-   5. **Deploy** the changes.
+   5. Attach a **volume** to the service, with the mount path `/data`.
+   6. **Deploy** the changes.
+   7. On the Pro plan, turn on the **Daily** schedule in the service's **Backups** tab. Railway makes no backups on the
+      Hobby plan: the volume then holds the only copy of the links, so copy the file `links.jsonl` from it now and then.
 3. **Give it an address.** In the service's **Settings** → **Networking**:
    - **Generate Domain** gives an address on `up.railway.app`, which works at once.
    - **Custom Domain** adds your own (port `8080`). Railway shows the DNS records to create at your DNS provider: a

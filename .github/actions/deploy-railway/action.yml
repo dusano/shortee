@@ -1,12 +1,12 @@
 # The production host Railway (https://railway.com): points a Railway service at an image and deploys it, then waits
 # until the deployment is live and the app answers at its address. Set up in docs/deploy-railway.md.
 #
-# - The service is made once, by hand, in a Railway project (with its region, variables and domain); this action only
+# - The service is made once, by hand, in a Railway project (with its region, volume, variables and domain); this action only
 #   changes the image of the service and deploys it. Railway pulls the image from the registry, so the package must be
 #   public.
 # - A project token is limited to one environment of one project. The service is found by name in that project.
-# - Railway makes the new deployment active only once it runs, then removes the old one; the app's data in memory is
-#   lost with it.
+# - The app keeps its links on a volume of the service, mounted at /data; without one, nothing is deployed. Railway never
+#   runs two deployments on one volume, so the app does not answer for a moment while it is replaced.
 name: Deploy to Railway
 description: Deploys an image to a Railway service and gives its address
 inputs:

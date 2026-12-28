@@ -37,6 +37,18 @@ if [ -z "$service" ]; then
 fi
 echo "Service $SERVICE in $(jq -r '"\(.projectToken.project.name) (\(.projectToken.environment.name))"' <<<"$token")"
 ids="$(jq -nc --arg s "$service" --arg e "$env" '{s: $s, e: $e}')"
+# The app keeps its links in /data. Without a volume there it would run, and lose them at the next deployment.
+if volumes="$(gql 'query($e: String!) { environment(id: $e) { volumeInstances { edges { node { mountPath serviceId } } } } }' \
+  "$(jq -c '{e}' <<<"$ids")" 2> /dev/null)"; then
+  if ! jq -e --arg s "$service" 'any(.environment.volumeInstances.edges[].node; .serviceId == $s and .mountPath == "/data")' \
+    <<<"$volumes" > /dev/null; then
+    echo "::error::The service $SERVICE has no volume at /data, so its links would be lost at the next deployment. Add one in Railway (docs/deploy-railway.md). Nothing was deployed."
+    exit 1
+  fi
+  echo "Volume at /data"
+else
+  echo "::warning::Cannot read the volumes of $SERVICE. Check in Railway that it has one at /data: without it, its links are lost at the next deployment."
+fi
 echo "::endgroup::"
 
 echo "::group::Deploy $IMAGE"

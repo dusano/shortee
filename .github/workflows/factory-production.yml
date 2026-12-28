@@ -201,10 +201,10 @@ jobs:
 
           - **Image:** \`$REF\` (public, for $PLATFORMS). It is the image the pull request was previewed with, regenerated from the memento that is now on main.
           - **Settings:** the app listens on the port in \`PORT\`, and \`APP_BASE_URL\` is its public address (for the short URLs it gives).
-          - **One instance, always running:** the app keeps its data in memory, so a restart or a second instance loses it.
+          - **Storage:** the app keeps its links in the folder \`/data\`. Mount permanent storage there, as below, or they are lost when the container is replaced. Run one instance only.
 
           \`\`\`sh
-          docker run -d --restart unless-stopped --init -p 8080:8080 -e PORT=8080 -e APP_BASE_URL=https://example.com $REF
+          docker run -d --restart unless-stopped --init -p 8080:8080 -e PORT=8080 -e APP_BASE_URL=https://example.com -v shortee-data:/data $REF
           \`\`\`
 
           <sub>[The run]($RUN_URL)</sub>
