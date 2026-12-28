@@ -1,0 +1,47 @@
+# Throwaway test: does a person's review of a pull request that the workflow token opened start a workflow?
+name: review-trigger-test
+on:
+  push:
+    branches: [test/review-base]
+  pull_request_review:
+    types: [submitted]
+permissions:
+  contents: read
+jobs:
+  open:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c test/review-draft
+          echo draft > draft.txt
+          git add draft.txt
+          git commit -m "Test: a draft of the factory"
+          git push origin test/review-draft
+          gh pr create --base test/review-base --head test/review-draft --title "Test: can a review start the factory? (will be closed)" --body "A throwaway test."
+  reviewed:
+    if: github.event_name == 'pull_request_review'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    env:
+      STATE: ${{ github.event.review.state }}
+      REVIEWER: ${{ github.event.review.user.login }}
+      COMMIT: ${{ github.event.review.commit_id }}
+      HEAD: ${{ github.event.pull_request.head.sha }}
+      AUTHOR: ${{ github.event.pull_request.user.login }}
+      HAS_SECRET: ${{ secrets.ANTHROPIC_API_KEY != '' }}
+    steps:
+      - run: echo "RESULT state=$STATE reviewer=$REVIEWER pr-author=$AUTHOR reviewed=$COMMIT head=$HEAD same=$([ "$COMMIT" = "$HEAD" ] && echo yes || echo no) secret=$HAS_SECRET ref=$GITHUB_REF"
