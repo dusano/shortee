@@ -20,6 +20,9 @@ ENV NODE_ENV=production
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
+# The app keeps its links in DATA_DIR. To keep them when the container is replaced, mount permanent storage there.
+RUN mkdir /data && chown node:node /data
+ENV DATA_DIR=/data
 USER node
 # The app listens on the port in PORT, and gives short URLs under APP_BASE_URL; whoever runs the image sets both.
 CMD ["node", "dist/server.js"]

@@ -1,0 +1,29 @@
+---
+module: shortee
+func_id: keep-links
+---
+
+***conformance tests***
+
+# restart-keeps-link
+After creating a short URL for `https://example.com/keep?x=1` and restarting :App:, a `GET` of the `New URL` link's href, without following redirects, returns HTTP 308 with `Location` `https://example.com/keep?x=1`.
+
+# stored-line
+After creating a short URL for `https://example.com/line`, `links.jsonl` holds exactly one line, ending with a newline: a JSON object with exactly these fields.
+- `type` is `link-created`.
+- `alias` is the last path segment of the `New URL` link's href, and `shortUrl` is that href.
+- `url` is `https://example.com/line`.
+- `createdAt` is a UTC time in ISO 8601 with milliseconds and `Z`.
+
+# reads-earlier-file
+:App: starts with a `links.jsonl` of two lines: one of type `link-noted` with the alias `Other12345`, and one of type `link-created` with the alias `Early12345`, the URL `https://example.com/early` and one more field, `extra`.
+- `GET /Early12345` returns HTTP 308 with `Location` `https://example.com/early`.
+- `GET /Other12345` returns HTTP 404.
+- After creating another short URL, the file still starts with the same two lines, byte for byte.
+
+***acceptance tests***
+
+# cut-off-last-line
+:App: starts with a `links.jsonl` of a whole `link-created` line with the alias `Whole12345` and the URL `https://example.com/whole`, then the text `{"type":"link-cre` with no newline after it.
+- `GET /Whole12345` returns HTTP 308 with `Location` `https://example.com/whole`.
+- A short URL created now for `https://example.com/after` returns HTTP 308 with that `Location`, also after a restart of :App:.
