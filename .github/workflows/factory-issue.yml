@@ -19,7 +19,8 @@
 #   code (step ⑤), and factory-preview, which builds the image of the code and tells how to try it (step ⑥).
 #   The run then ends with step ⑦ waiting: the starter adds `factory:ship` to the issue to put it live (or a
 #   maintainer merges the pull request). When Claude Code cannot make the change without a developer, the change fails
-#   the check, or the review escalates it, the factory hands the issue to a developer, as for escalate.
+#   the check, or the review escalates it, the factory hands the issue to a developer, as for escalate. A change that
+#   fails the check goes on a pull request, for the developer to change and approve (below).
 # - clarify: the factory comments its questions on the issue and adds the label `factory:needs-answers`. The next
 #   answer starts the next round. There are at most 3 rounds; in the last one the factory must decide.
 # - escalate: the request is not straightforward (architecture, security, size). The factory comments why
@@ -44,6 +45,14 @@
 # (MAX_REVISION_ROUNDS); after them the factory hands it to a developer. Reviews and comments on lines of the diff are
 # read with the round, but only a comment starts one. Removing `factory:build` from the issue stops the rounds.
 #
+# An approval by the developer: while an issue is with a developer (`factory:needs-developer`) and has an open pull
+# request of the factory, the developer changes the memento there as they like and approves the pull request (a review).
+# The factory then goes on with exactly the approved commit: it checks that only the memento changed and that it can be
+# read (the job approval, in place of ① to ③), reviews it (④), and calls the steps ⑤ and ⑥. When the review finds
+# problems, the developer decides again: approving the same commit once more overrules the review. Later revisions are
+# checked against the approved commit, so what the developer approved stays allowed, and nothing else.
+# (GitHub runs a review with the workflow files of the pull request, so a change outside the memento gets no pull request.)
+#
 # Shipping: the starter adds `factory:ship` to the issue. The factory checks that the preview is of the last commit of
 # the pull request, merges it and deploys it (the job ship, which calls factory-production).
 #
@@ -51,13 +60,15 @@
 # jobs check what Claude Code wrote (a valid decision; a memento change that passes memento-check, run from a clean
 # checkout) and write it to the issue and the repository.
 name: factory-issue
-run-name: "factory: ${{ github.event.issue.pull_request && 'pull request' || 'issue' }} #${{ github.event.issue.number }}"
+run-name: "factory: ${{ (github.event.pull_request || github.event.issue.pull_request) && 'pull request' || 'issue' }} #${{ github.event.pull_request.number || github.event.issue.number }}"
 
 on:
   issues:
     types: [opened, labeled]
   issue_comment:
     types: [created]
+  pull_request_review:
+    types: [submitted]
 
 permissions:
   contents: read
@@ -103,7 +114,8 @@ jobs:
 
   gate:
     # factory:build or factory:ship on an issue; a comment by a person on an issue that waits for answers, or on an
-    # issue the factory builds, or on an open pull request of the factory (a revision round). gate.mjs decides.
+    # issue the factory builds, or on an open pull request of the factory (a revision round); an approval of a pull
+    # request of the factory. gate.mjs decides.
     if: >-
       (github.event_name == 'issues' && github.event.action == 'labeled' &&
        (github.event.label.name == 'factory:build' || github.event.label.name == 'factory:ship')) ||
@@ -111,7 +123,11 @@ jobs:
        ((!github.event.issue.pull_request && (contains(github.event.issue.labels.*.name, 'factory:needs-answers') ||
                                               contains(github.event.issue.labels.*.name, 'factory:build'))) ||
         (github.event.issue.pull_request && github.event.issue.state == 'open' &&
-         contains(github.event.issue.labels.*.name, 'factory:build'))))
+         contains(github.event.issue.labels.*.name, 'factory:build')))) ||
+      (github.event_name == 'pull_request_review' && github.event.review.state == 'approved' &&
+       github.event.review.user.type != 'Bot' && github.event.pull_request.state == 'open' &&
+       github.event.pull_request.head.repo.full_name == github.repository &&
+       startsWith(github.event.pull_request.head.ref, 'factory/issue-'))
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -143,10 +159,13 @@ jobs:
       pr: ${{ steps.gate.outputs.pr }}
       reply: ${{ steps.gate.outputs.reply }}
       starter: ${{ steps.gate.outputs.starter }}
+      commit: ${{ steps.gate.outputs.commit }}
+      approver: ${{ steps.gate.outputs.approver }}
+      reviewed: ${{ steps.gate.outputs.reviewed }}
 
   triage:
     needs: gate
-    if: needs.gate.outputs.go == 'true' && needs.gate.outputs.mode != 'ship'
+    if: needs.gate.outputs.go == 'true' && (needs.gate.outputs.mode == 'issue' || needs.gate.outputs.mode == 'revision')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -194,6 +213,7 @@ jobs:
             lines="$(node "$t/pull-request.mjs" "$PR" "$ISSUE" "$out/pr.md")"
             round="$(sed -n 's/^round=//p' <<<"$lines")"
             revision="$(sed -n 's/^revision=//p' <<<"$lines")"
+            echo "approved=$(sed -n 's/^approved=//p' <<<"$lines")" >> "$GITHUB_OUTPUT"
             echo "Round $round of $MAX_REVISION_ROUNDS on pull request #$PR (revision $revision if it revises)"
             [ "$round" -le "$MAX_REVISION_ROUNDS" ] || { echo "::error::Round $round is past the last round ($MAX_REVISION_ROUNDS)."; exit 1; }
             echo "revision=$revision" >> "$GITHUB_OUTPUT"
@@ -266,6 +286,7 @@ jobs:
       round: ${{ steps.input.outputs.round }}
       revision: ${{ steps.input.outputs.revision }}
       base: ${{ steps.input.outputs.base }}
+      approved: ${{ steps.input.outputs.approved }}
 
   report:
     needs: [gate, triage]
@@ -520,6 +541,7 @@ jobs:
         id: check
         env:
           SPEC: ${{ steps.setup.outputs.spec }}
+          APPROVED: ${{ needs.triage.outputs.approved }}
         run: |
           # GitHub runs this with bash -e: without +e, a refused change would end the step before its result is written,
           # and the issue would never be handed to a developer.
@@ -532,6 +554,15 @@ jobs:
             1) result=fail ;;
             *) echo "::error::memento-check could not run (exit $code)."; exit 1 ;;
           esac
+          # A developer approved a commit of this pull request: only what this revision changes from there counts.
+          if [ "$result" = fail ] && [ -n "$APPROVED" ] && git cat-file -e "$APPROVED^{commit}" 2>/dev/null; then
+            node "$RUNNER_TEMP/tools/memento-check.mjs" --base "$APPROVED" --json "$out/approved.json" > "$out/approved.txt" 2>&1
+            case "$?" in
+              0) result=pass; echo "A developer approved these changes (commit ${APPROVED:0:7})." | tee -a "$out/check.txt" ;;
+              1) mv "$out/approved.json" "$out/check.json"; tee "$out/check.txt" < "$out/approved.txt" ;;
+              *) cat "$out/approved.txt"; echo "::error::memento-check could not run on the approved commit."; exit 1 ;;
+            esac
+          fi
           # plain-parser check also reads every linked file (memento-check only parses the specs).
           if [ "$result" = pass ] && ! plain-parser check "$SPEC" > "$out/parser.txt" 2>&1; then
             result=fail
@@ -555,9 +586,116 @@ jobs:
     outputs:
       result: ${{ steps.check.outputs.result }}
 
+  # The developer approved the pull request (gate.mjs checked who, and that it is the last commit). In place of ① to ③:
+  # the change stays in the memento, the memento can be read, and the input of the review is written.
+  approval:
+    needs: gate
+    if: needs.gate.outputs.go == 'true' && needs.gate.outputs.mode == 'approval'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    concurrency:
+      group: factory-issue-${{ needs.gate.outputs.issue }}
+      cancel-in-progress: true
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE: ${{ needs.gate.outputs.issue }}
+      PR: ${{ needs.gate.outputs.pr }}
+      COMMIT: ${{ needs.gate.outputs.commit }}
+      APPROVER: ${{ needs.gate.outputs.approver }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - id: setup
+        uses: ./.github/actions/factory-setup
+
+      - name: Keep the tools of the factory
+        run: cp -r .github/factory "$RUNNER_TEMP/tools"
+
+      - name: Check the approved commit
+        id: check
+        env:
+          SPEC: ${{ steps.setup.outputs.spec }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          t="$RUNNER_TEMP/tools"
+          out="$RUNNER_TEMP/factory"
+          mkdir -p "$out"
+          base="$(git merge-base "origin/$DEFAULT_BRANCH" "$COMMIT")"
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          refuse() {
+            {
+              echo "🚫 **The factory does not go on with \`${COMMIT:0:7}\`.** $1"
+              echo
+              echo '```'
+              cat "$out/problem.txt"
+              echo '```'
+              echo
+              echo "Correct it on this pull request, then approve again."
+            } > "$out/comment.md"
+            cat "$out/comment.md"
+            gh issue comment "$PR" --body-file "$out/comment.md"
+            echo "result=fail" >> "$GITHUB_OUTPUT"
+            exit 0
+          }
+          dir="$(dirname "$SPEC")"
+          git diff --name-only --no-renames "$base" "$COMMIT" -- . ":(exclude)$dir" > "$out/problem.txt"
+          [ ! -s "$out/problem.txt" ] || refuse "It builds only changes of the memento (the folder \`$dir\`), but these files changed too:"
+          git diff --binary "$base" "$COMMIT" > "$out/full.patch"
+          [ -s "$out/full.patch" ] || { echo "(no change)" > "$out/problem.txt"; refuse "The memento is the same as on $DEFAULT_BRANCH:"; }
+          cp "$out/full.patch" "$out/memento.patch"
+          git checkout -q --detach "$COMMIT"
+          plain-parser check "$SPEC" > "$out/problem.txt" 2>&1 || refuse "The memento cannot be read:"
+          # The developer approved the changes that memento-check refuses: here it only counts what changed.
+          code=0
+          node "$t/memento-check.mjs" --base "$base" --json "$out/check.json" > "$out/check.txt" 2>&1 || code=$?
+          cat "$out/check.txt"
+          [ "$code" -le 1 ] || { echo "::error::memento-check could not run (exit $code)."; exit 1; }
+          node "$t/issue.mjs" "$ISSUE" "$out/issue.md"
+          DEVELOPER="$APPROVER" node "$t/pull-request.mjs" "$PR" "$ISSUE" "$out/pr.md"
+          gh pr view "$PR" --json title --jq '{decision: "implement", summary: .title, decisions: []}' > "$out/decision.json"
+          gh pr view "$PR" --json title --jq '{status: "done", title: .title, description: "", explanation: ""}' > "$out/memento.json"
+          node "$t/status.mjs" "$ISSUE" 3 success "commit ${COMMIT:0:7} of pull request #$PR approved by $APPROVER"
+          echo "result=pass" >> "$GITHUB_OUTPUT"
+
+      # The same artifacts as the jobs triage and memento, for the jobs memento-review and hand-over.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.check.outputs.result == 'pass'
+        with:
+          name: triage
+          path: |
+            ${{ runner.temp }}/factory/decision.json
+            ${{ runner.temp }}/factory/issue.md
+            ${{ runner.temp }}/factory/pr.md
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.check.outputs.result == 'pass'
+        with:
+          name: memento
+          path: |
+            ${{ runner.temp }}/factory/memento.json
+            ${{ runner.temp }}/factory/memento.patch
+            ${{ runner.temp }}/factory/full.patch
+          if-no-files-found: error
+    outputs:
+      base: ${{ steps.check.outputs.base }}
+      result: ${{ steps.check.outputs.result }}
+
+  # (An `if` with !cancelled() here and below: some of the needed jobs are skipped, depending on the mode, and without
+  # it a skipped job skips every job after it.) A commit that was reviewed already and is approved again is not reviewed.
   memento-review:
-    needs: [gate, triage, memento-check]
-    if: needs.memento-check.outputs.result == 'pass'
+    needs: [gate, triage, memento-check, approval]
+    if: >-
+      !cancelled() && needs.gate.outputs.reviewed != 'true' &&
+      (needs.memento-check.outputs.result == 'pass' || needs.approval.outputs.result == 'pass')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     concurrency:
@@ -573,7 +711,7 @@ jobs:
       REPLY: ${{ needs.gate.outputs.reply }}
       MODE: ${{ needs.gate.outputs.mode }}
       REVISION: ${{ needs.triage.outputs.revision }}
-      BASE: ${{ needs.triage.outputs.base }}
+      BASE: ${{ needs.approval.outputs.base || needs.triage.outputs.base }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -649,12 +787,115 @@ jobs:
     outputs:
       verdict: ${{ steps.review.outputs.verdict }}
 
+  # The change failed the memento check: it goes on a pull request (a revision: on its pull request), where the developer
+  # sees it, changes it and approves it. Only a change of the memento does: GitHub runs a review with the workflow files
+  # of the pull request. Without a pull request, the hand-over says how to get the change.
+  draft-pull-request:
+    needs: [gate, triage, memento, memento-check]
+    if: needs.memento-check.outputs.result == 'fail'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: factory-pull-request-${{ needs.gate.outputs.issue }}
+    permissions:
+      contents: write
+      pull-requests: write
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE: ${{ needs.gate.outputs.issue }}
+      PR: ${{ needs.gate.outputs.pr }}
+      REVISION: ${{ needs.triage.outputs.revision }}
+      HEAD: ${{ needs.memento.outputs.head }}
+      BRANCH: factory/issue-${{ needs.gate.outputs.issue }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: triage
+          path: ${{ runner.temp }}/factory
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: memento
+          path: ${{ runner.temp }}/factory
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: memento-check
+          path: ${{ runner.temp }}/factory
+
+      - name: Keep the tools of the factory
+        run: cp -r .github/factory "$RUNNER_TEMP/tools"
+
+      - name: Put the change on the pull request
+        id: draft
+        run: |
+          set -euo pipefail
+          f="$RUNNER_TEMP/factory"
+          t="$RUNNER_TEMP/tools"
+          dir="$(dirname "$(yq -r '.spec' factory.yaml)")"
+          title="$(jq -r '.title' "$f/memento.json")"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          if [ -n "$PR" ]; then
+            git fetch -q --no-tags origin "+refs/heads/${BRANCH}:refs/remotes/origin/${BRANCH}"
+            git switch -q "$BRANCH"
+            [ "$(git rev-parse HEAD)" = "$HEAD" ] || { echo "::warning::The branch $BRANCH changed during the round: the change is not on the pull request."; exit 0; }
+          else
+            git switch -q -c "$BRANCH"
+          fi
+          git apply --index "$f/memento.patch"
+          outside="$(git diff --cached --name-only --no-renames -- . ":(exclude)$dir")"
+          if [ -n "$outside" ]; then
+            echo "::warning::No pull request: the change touches files outside $dir: $(tr '\n' ' ' <<<"$outside")"
+            exit 0
+          fi
+          if [ -n "$PR" ]; then
+            git commit -q -m "Revision ${REVISION} (not approved): $title" -m "For #${ISSUE}, written by the factory. A developer has to approve it."
+            git push origin "$BRANCH"
+            number="$PR"
+          else
+            git commit -q -m "$title" -m "Memento change for #${ISSUE}, written by the factory. A developer has to approve it."
+            git push --force origin "$BRANCH"
+            {
+              echo "**A developer has to approve this change.** The factory may not make all of it itself: see the marked lines."
+              echo
+              echo "Change anything in the memento here, if you like, then approve the pull request (**Files changed** → **Review changes** → **Approve**). The factory goes on with exactly the commit you approved: it reviews the change, regenerates the code and makes the preview. After a later commit, approve again. If GitHub shows conflicts with $DEFAULT_BRANCH, resolve them first."
+              echo
+              jq -r '.description' "$f/memento.json"
+              if [ "$(jq '.decisions | length' "$f/decision.json")" -gt 0 ]; then
+                echo
+                echo "### Details the issue does not state, decided by the factory"
+                echo
+                jq -r '.decisions[] | "- \(.)"' "$f/decision.json"
+              fi
+              echo
+              echo "Issue #${ISSUE}"
+              echo
+              echo "<!-- factory-issue: ${ISSUE} -->"
+            } > "$f/pr.md"
+            number="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number // empty')"
+            if [ -n "$number" ]; then
+              gh pr edit "$number" --title "$title" --body-file "$f/pr.md" --add-label factory:build
+            else
+              gh pr create --head "$BRANCH" --base "$DEFAULT_BRANCH" --title "$title" --body-file "$f/pr.md" --label factory:build
+              number="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')"
+            fi
+          fi
+          echo "number=$number" >> "$GITHUB_OUTPUT"
+          node "$t/draft-review.mjs" "$number" "$(git rev-parse HEAD)" "$f"
+    outputs:
+      number: ${{ steps.draft.outputs.number }}
+
   # Claude Code stopped (status escalate), its change failed the memento check, or the memento review escalated it:
-  # a developer has to decide.
+  # a developer has to decide. (After an approval, when the review escalates what the developer approved: once more.)
   hand-over:
-    needs: [gate, memento, memento-check, memento-review]
+    needs: [gate, memento, memento-check, memento-review, draft-pull-request, approval]
     if: >-
-      always() && needs.memento.result == 'success' &&
+      !cancelled() &&
       (needs.memento.outputs.status == 'escalate' || needs.memento-check.outputs.result == 'fail' ||
        needs.memento-review.outputs.verdict == 'escalate')
     runs-on: ubuntu-latest
@@ -667,7 +908,9 @@ jobs:
       PR: ${{ needs.gate.outputs.pr }}
       REPLY: ${{ needs.gate.outputs.reply }}
       STATUS: ${{ needs.memento.outputs.status }}
-      CHECK: ${{ needs.memento-check.outputs.result }}
+      CHECK: ${{ needs.memento-check.outputs.result || needs.approval.outputs.result }}
+      DRAFT_PR: ${{ needs.draft-pull-request.outputs.number }}
+      COMMIT: ${{ needs.gate.outputs.commit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -709,14 +952,16 @@ jobs:
           if [ "$STATUS" = escalate ]; then
             node .github/factory/status.mjs "$ISSUE" 2 escalated "needs a developer"
           elif [ "$CHECK" = fail ]; then
-            node .github/factory/status.mjs "$ISSUE" 3 escalated "the change touches more than definitions, functional specs and tests"
+            note="the change touches more than definitions, functional specs and tests"
+            [ -z "$DRAFT_PR" ] || note="$note: a developer has to approve pull request #$DRAFT_PR"
+            node .github/factory/status.mjs "$ISSUE" 3 escalated "$note"
           else
             node .github/factory/status.mjs "$ISSUE" 4 escalated "$(jq '.problems | length' "$f/review.json") problem(s) found"
           fi
 
   pull-request:
     needs: [gate, triage, memento, memento-check, memento-review]
-    if: needs.memento-review.outputs.verdict == 'approve'
+    if: "!cancelled() && needs.memento-check.outputs.result == 'pass' && needs.memento-review.outputs.verdict == 'approve'"
     runs-on: ubuntu-latest
     concurrency:
       group: factory-pull-request-${{ needs.gate.outputs.issue }}
@@ -886,9 +1131,74 @@ jobs:
       number: ${{ steps.pr.outputs.number || needs.gate.outputs.pr }}
       commit: ${{ steps.revision.outputs.commit }}
 
-  # A push and a pull request of the workflow token start no workflow, so step ⑤ is called from here.
+  # The developer approved the pull request, and the review found nothing (or the developer overruled it): the issue goes
+  # back to the factory. The comment remembers the approved commit (approvedCommit in pull-request.mjs). A label of the
+  # workflow token starts no workflow.
+  approved:
+    needs: [gate, approval, memento-review]
+    if: >-
+      !cancelled() && needs.approval.outputs.result == 'pass' &&
+      (needs.gate.outputs.reviewed == 'true' || needs.memento-review.outputs.verdict == 'approve')
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      ISSUE: ${{ needs.gate.outputs.issue }}
+      PR: ${{ needs.gate.outputs.pr }}
+      COMMIT: ${{ needs.gate.outputs.commit }}
+      APPROVER: ${{ needs.gate.outputs.approver }}
+      REVIEWED: ${{ needs.gate.outputs.reviewed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/factory
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: env.REVIEWED != 'true'
+        with:
+          name: memento-review
+          path: ${{ runner.temp }}/factory
+
+      - name: Go on with the approved commit
+        id: go
+        run: |
+          set -euo pipefail
+          f="$RUNNER_TEMP/factory"
+          mkdir -p "$f"
+          {
+            echo "<!-- factory-approved ${COMMIT} -->"
+            echo "✅ **${APPROVER} approved \`${COMMIT:0:7}\`.** The code is being regenerated; the factory comments on issue #${ISSUE} when the preview is ready."
+            if [ "$REVIEWED" = true ]; then
+              echo
+              echo "The review of the factory found problems with this commit, and ${APPROVER} approved it again."
+            else
+              echo
+              echo "**Memento review:** $(jq -r '.summary' "$f/review.json")"
+              if [ "$(jq '.notes | length' "$f/review.json")" -gt 0 ]; then
+                echo
+                jq -r '.notes[] | "- \(.)"' "$f/review.json"
+              fi
+            fi
+          } > "$f/comment.md"
+          gh issue comment "$PR" --body-file "$f/comment.md"
+          gh issue edit "$ISSUE" --remove-label "factory:needs-developer" --add-label "factory:build"
+          if [ "$REVIEWED" = true ]; then
+            node .github/factory/status.mjs "$ISSUE" 4 success "problems overruled by $APPROVER; pull request #$PR"
+          else
+            node .github/factory/status.mjs "$ISSUE" 4 success "approved with $(jq '.notes | length' "$f/review.json") note(s); pull request #$PR"
+          fi
+          echo "number=$PR" >> "$GITHUB_OUTPUT"
+    outputs:
+      number: ${{ steps.go.outputs.number }}
+
+  # A push and a pull request of the workflow token start no workflow, so step ⑤ is called from here. After an approval,
+  # it regenerates the approved commit, whatever the branch has by now.
   regenerate:
-    needs: [gate, pull-request]
+    needs: [gate, pull-request, approved]
+    if: "!cancelled() && (needs.pull-request.result == 'success' || needs.approved.result == 'success')"
     permissions:
       contents: read
       pull-requests: write
@@ -896,14 +1206,15 @@ jobs:
       actions: read
     uses: ./.github/workflows/factory-regenerate.yml
     with:
-      ref: factory/issue-${{ needs.gate.outputs.issue }}
-      pr: ${{ needs.pull-request.outputs.number }}
+      ref: ${{ needs.gate.outputs.commit || format('factory/issue-{0}', needs.gate.outputs.issue) }}
+      pr: ${{ needs.pull-request.outputs.number || needs.approved.outputs.number }}
       issue: ${{ needs.gate.outputs.issue }}
     secrets: inherit
 
   # Step ⑥, after a successful regeneration: the image of the code, and the section Preview of the pull request.
   preview:
-    needs: [gate, pull-request, regenerate]
+    needs: [gate, pull-request, approved, regenerate]
+    if: "!cancelled() && needs.regenerate.result == 'success'"
     permissions:
       contents: read
       issues: write
@@ -914,7 +1225,7 @@ jobs:
       commit: ${{ needs.regenerate.outputs.commit }}
       code-artifact-id: ${{ needs.regenerate.outputs.code-artifact-id }}
       code-hash: ${{ needs.regenerate.outputs.code-hash }}
-      pr: ${{ needs.pull-request.outputs.number }}
+      pr: ${{ needs.pull-request.outputs.number || needs.approved.outputs.number }}
       issue: ${{ needs.gate.outputs.issue }}
     secrets:
       DAYTONA_API_KEY: ${{ secrets.DAYTONA_API_KEY }}
@@ -976,8 +1287,9 @@ jobs:
     secrets: inherit
 
   failed:
-    needs: [gate, triage, report, memento, memento-check, memento-review, hand-over, pull-request]
-    if: failure() && needs.gate.result == 'success'
+    needs: [gate, triage, report, memento, memento-check, approval, memento-review, draft-pull-request, hand-over, pull-request, approved]
+    # (Not when the issue was handed over: a pull request that could not be opened does not stop that.)
+    if: failure() && needs.gate.result == 'success' && needs.hand-over.result != 'success'
     runs-on: ubuntu-latest
     permissions:
       issues: write
@@ -988,6 +1300,7 @@ jobs:
       PR: ${{ needs.gate.outputs.pr }}
       REPLY: ${{ needs.gate.outputs.reply }}
       DECISION: ${{ needs.triage.outputs.decision }}
+      MODE: ${{ needs.gate.outputs.mode }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1000,10 +1313,12 @@ jobs:
       - env:
           STEP: >-
             ${{ (needs.memento-review.result == 'success' || needs.memento-review.result == 'failure') && '4' ||
-            (needs.memento-check.result == 'success' || needs.memento-check.result == 'failure') && '3' ||
+            (needs.memento-check.result == 'success' || needs.memento-check.result == 'failure' || needs.gate.outputs.mode == 'approval') && '3' ||
             (needs.triage.outputs.decision == 'implement' || needs.triage.outputs.decision == 'revise') && '2' || '1' }}
         run: |
-          if [ -n "$PR" ] && [ "$DECISION" != revise ]; then
+          if [ "$MODE" = approval ]; then
+            node .github/factory/status.mjs "$ISSUE" "$STEP" failure "the factory could not go on with the approved commit; see the run, then approve pull request #$PR again to retry"
+          elif [ -n "$PR" ] && [ "$DECISION" != revise ]; then
             gh issue comment "$REPLY" --body "🔴 The factory could not answer the comment. See [the run]($RUN_URL); comment again to retry."
           else
             node .github/factory/status.mjs "$ISSUE" "$STEP" failure "see the run"
