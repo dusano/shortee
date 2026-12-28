@@ -68,7 +68,7 @@ base:
 
 # validate-input
 :ShortenForm: rejects an invalid URL field value: nothing is stored and the URL field keeps the submitted value.
-- A value that, after removing surrounding whitespace, is not an absolute URL: :ResultArea: stays empty, the message `URL does not have a valid format` shows in red under the URL field, and the URL field has `aria-invalid="true"` and a red outline.
+- A value that, after removing surrounding whitespace, is not an absolute URL starting with `http://` or `https://`, in upper or lower case: :ResultArea: stays empty, the message `URL does not have a valid format` shows in red under the URL field, and the URL field has `aria-invalid="true"` and a red outline.
 - A URL whose origin equals :BaseUrl:: :ResultArea: shows an error :Alert: `Invalid host`.
 
 # result-urls
@@ -84,5 +84,6 @@ Below the success :Alert:, :ResultArea: shows two entries, separated by horizont
 
 # keep-links
 Every :ShortUrl: outlives the running :App:: after a restart, or once another version of :App: replaces it, `GET /<alias>` still redirects to its `url`.
+- This includes a stored `url` that :ShortenForm: rejects, e.g. `mailto:someone@example.com`.
 - The success :Alert: shows only once the :ShortUrl: is stored.
 - When a :ShortUrl: cannot be stored, the response is HTTP 500 without a :ShortenedUrl:, and :App: keeps running.
