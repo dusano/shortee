@@ -13,7 +13,8 @@
 // and is how rounds are counted.
 //
 // Usage: node pull-request.mjs <pull request> <issue> <output file>
-// Prints `round=<n>` and `revision=<n>` for $GITHUB_OUTPUT. Environment: GH_TOKEN, GITHUB_REPOSITORY.
+// Prints `round=<n>`, `revision=<n>` and `approved=<commit>` (the last commit a developer approved, if any) for
+// $GITHUB_OUTPUT. Environment: GH_TOKEN, GITHUB_REPOSITORY, DEVELOPER (whose review counts too, after an approval).
 import { writeFileSync } from 'node:fs';
 
 export const ROUND_MARKER = '<!-- factory-round';
@@ -45,6 +46,15 @@ export const count = (comments) => ({
   revisions: comments.filter(isRevision).length,
 });
 
+// The last commit of the pull request that a developer approved, from the comments of the factory (the job approved).
+export function approvedCommit(comments) {
+  const found = comments
+    .filter((c) => c.user?.type === 'Bot' && c.user?.login === 'github-actions[bot]')
+    .map((c) => c.body?.match(/^<!-- factory-approved ([0-9a-f]{40}) -->/)?.[1])
+    .filter(Boolean);
+  return found[found.length - 1] ?? '';
+}
+
 async function main() {
   const [pr, issueNumber, outFile] = process.argv.slice(2);
   if (!pr || !issueNumber || !outFile) {
@@ -60,14 +70,15 @@ async function main() {
   // The comments on the issue since the pull request was opened: feedback given on the issue.
   const issueComments = (await all(`/issues/${issueNumber}/comments`)).filter((c) => c.created_at >= pull.created_at);
   const events = await all(`/issues/${issueNumber}/events`);
-  const added = events.filter((e) => e.event === 'labeled' && e.label?.name === 'factory:build');
+  const added = events.filter((e) => e.event === 'labeled' && e.label?.name === 'factory:build' && e.actor?.type !== 'Bot');
   const starter = added.length ? (added[added.length - 1].actor?.login ?? '') : '';
   const same = (a, b) => !!a && a.toLowerCase() === (b ?? '').toLowerCase();
 
   const who = async (user) => {
     if (!user || user.type === 'Bot') return null;
     if (same(user.login, issue.user.login)) return `${user.login} (the issue author)`;
-    return same(user.login, starter) ? `${user.login} (who started the factory on the issue)` : null;
+    if (same(user.login, starter)) return `${user.login} (who started the factory on the issue)`;
+    return same(user.login, process.env.DEVELOPER) ? `${user.login} (the developer)` : null;
   };
 
   const items = [];
@@ -133,6 +144,7 @@ async function main() {
   const { revisions } = count([...comments, ...issueComments]);
   console.log(`round=${rounds.length + 1}`);
   console.log(`revision=${revisions + 1}`);
+  console.log(`approved=${approvedCommit(comments)}`);
 }
 
 if (process.argv[1]?.endsWith('pull-request.mjs')) await main();

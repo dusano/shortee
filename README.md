@@ -41,7 +41,7 @@ maintainers included. You get two emails per run: one when the status comment is
 |---|---|---|
 | ① triage | Claude Code reads the issue and the memento, and decides: implement, ask questions (at most 3 rounds), or hand over to a developer. | [`factory-issue`](.github/workflows/factory-issue.yml) |
 | ② memento change | Claude Code changes the memento with the rs-toolkit skills. | `factory-issue` |
-| ③ memento check | A script checks that only the definitions, functional specs, tests and their resources changed. | `factory-issue` |
+| ③ memento check | A script checks that only the definitions, functional specs, tests and their resources changed. Any other change needs [the approval of a developer](#when-a-developer-has-to-decide). | `factory-issue` |
 | ④ memento review | A second Claude Code session reviews the change: is it dangerous, unwanted or wrong? When it approves, the factory opens the pull request on the branch `factory/issue-<number>`. | `factory-issue` |
 | ⑤ regeneration | Claude Code regenerates the code with the rs-toolkit regeneration engine. The factory runs the unit and conformance tests itself, and keeps the tested code as the artifact `code-<commit>`. | [`factory-regenerate`](.github/workflows/factory-regenerate.yml) |
 | ⑥ preview | The tested code is built into an image for `linux/amd64` and `linux/arm64` and pushed to the GitHub Container Registry, then run on the preview host, if there is one. | [`factory-preview`](.github/workflows/factory-preview.yml) |
@@ -63,11 +63,34 @@ earlier comments, reviews and comments on lines of the diff, and decides:
 - **Reply.** The comment is a question, asks for something the memento already does, or is unclear: the factory
   answers, and changes nothing.
 - **Hand over.** The comment needs a developer (architecture, security, too big): the issue gets the label
-  `factory:needs-developer`.
+  `factory:needs-developer`, and [the developer goes on](#when-a-developer-has-to-decide).
 
 A newer comment cancels the round that is running. After 5 rounds on one pull request, the factory hands it to a
 developer. Only a comment starts a round: a review, or a comment on a line of the diff, is read with the next one. To
 stop the rounds, remove the label `factory:build` from the issue.
+
+## When a developer has to decide
+
+The factory may not change how the app is built or tested: the implementation and test requirements. When a request
+needs such a change (for example, a new library), the memento check refuses it, and the factory:
+
+- opens a pull request with the change, marks the refused lines, and asks the developer (`FACTORY_DEVELOPER`) for a review;
+- assigns the issue to the developer, and tells the person who asked.
+
+The developer goes on in the pull request:
+
+1. **Change anything in the memento,** on GitHub or by pushing to the branch. (Only the memento: with other files changed,
+   the factory does not go on.)
+2. **Approve the pull request:** *Files changed* → *Review changes* → *Approve*. The factory goes on with steps ④ to ⑥ for
+   exactly the approved commit. After a later commit, approve again.
+
+Only the developer's approval counts. When the memento review (④) finds problems with the approved commit, the developer
+corrects them, or approves the same commit again to overrule the review. Then comments start revision rounds as usual,
+and the starter ships with `factory:ship`. A revision may keep what the developer approved; any new change to the
+requirements needs a new approval.
+
+The same works whenever an issue with an open pull request of the factory has the label `factory:needs-developer`. If the
+pull request has conflicts with the main branch, resolve them before you approve.
 
 ## Labels
 

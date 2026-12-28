@@ -7,7 +7,8 @@
 // Usage: node hand-over.mjs <triage|memento|check|review> <folder>   (assigns the issue, then prints the comment)
 // The folder holds the files of the step that hands over: decision.json, memento.json, check.json and check.txt, or
 // memento.json and review.json.
-// Environment: GH_TOKEN, FACTORY_DEVELOPER, ISSUE, PR (in a revision round), AUTHOR (of the issue), GITHUB_REPOSITORY,
+// Environment: GH_TOKEN, FACTORY_DEVELOPER, ISSUE, PR (in a revision round or after an approval), DRAFT_PR (the pull
+// request with a change that memento-check refused), COMMIT (the reviewed one, after an approval), AUTHOR (of the issue), GITHUB_REPOSITORY,
 // GITHUB_SERVER_URL, GITHUB_RUN_ID.
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
@@ -40,6 +41,16 @@ export function handOver({ author, pr, why, developer, assigned = { login: '', n
   ].join('\n');
 }
 
+// What the developer does with a pull request of the factory (.github/factory/gate.mjs starts the factory again).
+export const howToApprove = (pr) => [
+  `**Go on in pull request #${pr}:**`,
+  '',
+  '1. Change anything in the memento there, if you like. You can edit the files on GitHub or push to the branch.',
+  '2. Approve it: **Files changed** → **Review changes** → **Approve**. The factory then goes on with exactly the commit you approved. After a later commit, approve again.',
+  '',
+  'If GitHub shows conflicts with the main branch, resolve them first: until then, an approval may start nothing.',
+].join('\n');
+
 const REQS = { 'implementation reqs': 'Implementation requirement', 'test reqs': 'Test requirement' };
 
 // "test reqs: added or changed: - The text" as "**Test requirement, added or changed:** The text".
@@ -54,7 +65,9 @@ export function comment(kind, folder, env, assigned) {
   const runUrl = `${env.GITHUB_SERVER_URL ?? 'https://github.com'}/${repo}/actions/runs/${run}`;
   const decision = 'your request needs a decision that the factory does not make on its own.';
   const drafted = () => `the factory drafted a change for your request ("${json('memento.json').title}")`;
-  const diff = [
+  const draft = env.DRAFT_PR || pr;
+  // A revision that the review stopped is not on the pull request: its change is only in the artifact.
+  const diff = env.DRAFT_PR || env.COMMIT ? howToApprove(draft) : [
     '**See the drafted change:**',
     '',
     '```sh',
@@ -67,10 +80,10 @@ export function comment(kind, folder, env, assigned) {
 
   if (kind === 'triage') {
     const d = json('decision.json');
-    return handOver({ author, pr, assigned, why: decision, developer: `${d.summary}\n\n${d.explanation}\n\n[The run](${runUrl})` });
+    return handOver({ author, pr, assigned, why: decision, developer: `${d.summary}\n\n${d.explanation}\n\n[The run](${runUrl})${pr ? `\n\n${howToApprove(pr)}` : ''}` });
   }
   if (kind === 'memento') {
-    return handOver({ author, pr, assigned, why: decision, developer: `${json('memento.json').explanation}\n\n[The run](${runUrl})` });
+    return handOver({ author, pr, assigned, why: decision, developer: `${json('memento.json').explanation}\n\n[The run](${runUrl})${pr ? `\n\n${howToApprove(pr)}` : ''}` });
   }
   if (kind === 'check') {
     const { violations } = json('check.json');
@@ -88,6 +101,17 @@ export function comment(kind, folder, env, assigned) {
     const { problems, notes = [] } = json('review.json');
     const reasons = [`**Problems the review found:**\n\n${list(problems)}`];
     if (notes.length) reasons.push(`**Notes:**\n\n${list(notes)}`);
+    if (env.COMMIT) {
+      // After an approval. The marker tells gate.mjs that the developer knows these problems when they approve again.
+      reasons.push(`If you do not agree, approve the same commit (\`${env.COMMIT.slice(0, 7)}\`) again: the factory then goes on without another review.`);
+      return `<!-- factory-reviewed ${env.COMMIT} -->\n${handOver({
+        author,
+        pr,
+        assigned,
+        why: 'a developer approved the change for your request, but the review of the factory found something that they should look at once more.',
+        developer: [...reasons, diff].join('\n\n'),
+      })}`;
+    }
     return handOver({
       author,
       pr,

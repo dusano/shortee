@@ -5,24 +5,56 @@
 // as GitHub does not say in which order it lists them. When that fails too, the issue is assigned to nobody. An error
 // here never stops the hand-over.
 //
-// Returns { login, note }: who was assigned ('' for nobody), and for the developer, how to set the variable ('' when
+// Only this person can approve a change that the factory may not make itself (findDeveloper, for gate.mjs).
+//
+// assignDeveloper returns { login, note }: who was assigned ('' for nobody), and for the developer, how to set the variable ('' when
 // it is set and works).
+const client = (env, fetcher) => async (path, init = {}) => {
+  const res = await fetcher(`https://api.github.com/repos/${env.GITHUB_REPOSITORY}${path}`, {
+    ...init,
+    headers: {
+      authorization: `Bearer ${env.GH_TOKEN}`,
+      accept: 'application/vnd.github+json',
+      'content-type': 'application/json',
+    },
+  });
+  if (!res.ok) throw new Error(`${init.method ?? 'GET'} ${path}: ${res.status} ${await res.text()}`);
+  return res.status === 204 ? {} : res.json();
+};
+
+// On stderr: the output of hand-over.mjs is the comment. One line, as a workflow command ends at the line break.
+const warn = (text) => console.error(`::warning::${text.replace(/\s+/g, ' ')}`);
+
+const chosenIn = (env) => (env.FACTORY_DEVELOPER ?? '').trim().replace(/^@/, '');
+
+async function firstAdmin(api) {
+  try {
+    const admins = await api('/collaborators?permission=admin&per_page=100');
+    return admins.filter((a) => a.type !== 'Bot').sort((a, b) => a.id - b.id)[0]?.login ?? '';
+  } catch (err) {
+    warn(`Cannot list the admins of the repository: ${err.message}`);
+    return '';
+  }
+}
+
+// The developer, without assigning anything: '' when there is none.
+export async function findDeveloper(env, fetcher = fetch) {
+  const api = client(env, fetcher);
+  const chosen = chosenIn(env);
+  if (chosen) {
+    try {
+      await api(`/assignees/${encodeURIComponent(chosen)}`); // 404 for a person who cannot be assigned
+      return chosen;
+    } catch (err) {
+      warn(`${chosen}, the person in FACTORY_DEVELOPER, cannot be assigned: ${err.message}`);
+    }
+  }
+  return firstAdmin(api);
+}
+
 export async function assignDeveloper(issue, env, fetcher = fetch) {
   const repo = env.GITHUB_REPOSITORY;
-  const api = async (path, init = {}) => {
-    const res = await fetcher(`https://api.github.com/repos/${repo}${path}`, {
-      ...init,
-      headers: {
-        authorization: `Bearer ${env.GH_TOKEN}`,
-        accept: 'application/vnd.github+json',
-        'content-type': 'application/json',
-      },
-    });
-    if (!res.ok) throw new Error(`${init.method ?? 'GET'} ${path}: ${res.status} ${await res.text()}`);
-    return res.json();
-  };
-  // On stderr: the output of hand-over.mjs is the comment. One line, as a workflow command ends at the line break.
-  const warn = (text) => console.error(`::warning::${text.replace(/\s+/g, ' ')}`);
+  const api = client(env, fetcher);
   const assign = async (login) => {
     try {
       // GitHub answers with success and leaves out a person who cannot be assigned.
@@ -36,7 +68,7 @@ export async function assignDeveloper(issue, env, fetcher = fetch) {
     }
   };
 
-  const chosen = (env.FACTORY_DEVELOPER ?? '').trim().replace(/^@/, '');
+  const chosen = chosenIn(env);
   if (chosen) {
     const login = await assign(chosen);
     if (login) return { login, note: '' };
@@ -45,14 +77,8 @@ export async function assignDeveloper(issue, env, fetcher = fetch) {
   const problem = chosen
     ? `GitHub could not assign \`${chosen}\`, the person in \`FACTORY_DEVELOPER\``
     : '`FACTORY_DEVELOPER` is not set';
-  let login = '';
-  try {
-    const admins = await api('/collaborators?permission=admin&per_page=100');
-    const first = admins.filter((a) => a.type !== 'Bot').sort((a, b) => a.id - b.id)[0];
-    if (first) login = await assign(first.login);
-  } catch (err) {
-    warn(`Cannot list the admins of the repository: ${err.message}`);
-  }
+  const first = await firstAdmin(api);
+  const login = first ? await assign(first) : '';
   const settings = `${env.GITHUB_SERVER_URL ?? 'https://github.com'}/${repo}/settings/variables/actions`;
   const who = login ? `Assigned to **${login}**, the first admin,` : 'Assigned to nobody,';
   warn(`${who.replaceAll('*', '')} because ${problem.replaceAll('`', '')}. Set it to a GitHub username: ${settings}`);

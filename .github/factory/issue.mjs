@@ -36,7 +36,7 @@ const issue = await api(`/issues/${number}`);
 const comments = await all(`/issues/${number}/comments`);
 const events = await all(`/issues/${number}/events`);
 
-const added = events.filter((e) => e.event === 'labeled' && e.label?.name === 'factory:build');
+const added = events.filter((e) => e.event === 'labeled' && e.label?.name === 'factory:build' && e.actor?.type !== 'Bot');
 const starter = added.length ? (added[added.length - 1].actor?.login ?? '') : '';
 const same = (a, b) => !!a && a.toLowerCase() === (b ?? '').toLowerCase();
 
