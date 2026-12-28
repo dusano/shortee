@@ -21,7 +21,8 @@ Everything happens on the issue: you never need to open the pull request.
    - If the request leaves a rule open, the factory **asks questions** in a comment, with the label
      `factory:needs-answers`. Answer in a comment (for example `1a, 2b`, or in your own words), and it continues.
    - If the request needs a developer (architecture, security, too big), it **hands the issue over** with the
-     label `factory:needs-developer`, and says why.
+     label `factory:needs-developer`, and says why. It assigns the issue to a developer, who takes over
+     and answers on the issue.
 4. **Try the change.** When the preview is ready, the status gives its link (or how to run it locally).
    - **Comment on the issue** to have the factory change it, for example *"The disclaimer should be at the bottom of
      the page"*. See [Feedback](#feedback).
@@ -75,7 +76,7 @@ stop the rounds, remove the label `factory:build` from the issue.
 | `factory:build` | a person with the role Triage or higher | starts the factory on the issue; that person is the starter |
 | `factory:ship` | the starter | merges the factory's pull request and deploys it; the factory removes it from anyone else, and says why |
 | `factory:needs-answers` | the factory | the factory waits for answers to its questions |
-| `factory:needs-developer` | the factory | the factory handed the issue to a developer |
+| `factory:needs-developer` | the factory | the factory handed the issue to a developer, and assigned it to them |
 
 The factory creates the labels, with these names and descriptions, the first time an issue is opened (and renames
 the labels `factory` and `factory:needs-info` of earlier versions).
@@ -135,8 +136,11 @@ pull request was merged in between), ⑦ is 🔴 and nothing is deployed.
    `-R` names your repository. Without it, `gh` picks one from the folder you are in, and in a clone of a fork that
    can be the original repository. Each `gh` command here has it.
 
-4. **Open an issue.** The factory creates its labels and comments how to start it.
-5. **Add the label `factory:build`.** The first run creates the image package in the GitHub Container
+4. **Choose the developer** who takes over the issues that the factory cannot finish: Settings → Secrets and variables →
+   Actions → **Variables** → *New repository variable*, with the name `FACTORY_DEVELOPER` and the person's GitHub
+   username as the value. Until it is set, the first admin of the repository gets them.
+5. **Open an issue.** The factory creates its labels and comments how to start it.
+6. **Add the label `factory:build`.** The first run creates the image package in the GitHub Container
    Registry. A package of a public repository is usually public. If yours is not, and you want a preview host (which
    pulls the image without a login), make it public: your profile → **Packages** → the package → **Package settings**
    → **Change visibility** → **Public**.
@@ -145,6 +149,7 @@ Optional settings:
 
 | Setting | Kind | What it does |
 |---|---|---|
+| `FACTORY_DEVELOPER` | variable | The GitHub username of the developer who takes over an issue from the factory. If not set, the first admin of the repository: the one with the oldest GitHub account. |
 | `FACTORY_MODEL` | variable | The model of Claude Code; `claude-opus-5-6` if not set. |
 | `PREVIEW_HOST` | variable | `daytona` for online previews; see [docs/deploy-daytona.md](docs/deploy-daytona.md). |
 | `DAYTONA_API_KEY` | secret | The Daytona API key, for `PREVIEW_HOST=daytona`. |

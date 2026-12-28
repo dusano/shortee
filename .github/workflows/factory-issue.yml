@@ -24,6 +24,8 @@
 #   answer starts the next round. There are at most 3 rounds; in the last one the factory must decide.
 # - escalate: the request is not straightforward (architecture, security, size). The factory comments why
 #   and what a developer has to decide, and replaces `factory:build` with `factory:needs-developer`.
+#   Every hand-over assigns the issue to the developer (.github/factory/developer.mjs) and tells the person who asked
+#   what happens next (.github/factory/hand-over.mjs).
 #
 # A revision round starts when the issue author or the starter comments on the issue while the factory's pull request
 # is open, or on the pull request itself. Claude Code reads the new comments, with the issue and the earlier review
@@ -63,6 +65,8 @@ permissions:
 env:
   MAX_ROUNDS: 3
   MAX_REVISION_ROUNDS: 5
+  # Who takes over an issue that the factory hands to a developer; not set: the first admin (.github/factory/developer.mjs).
+  FACTORY_DEVELOPER: ${{ vars.FACTORY_DEVELOPER }}
 
 jobs:
   # A person who can start the factory opens an issue without factory:build: tell them how.
@@ -331,18 +335,8 @@ jobs:
         if: env.DECISION == 'escalate'
         run: |
           set -euo pipefail
-          d="$RUNNER_TEMP/factory/decision.json"
-          {
-            if [ -n "$PR" ]; then
-              echo "**The factory hands this pull request to a developer**"
-            else
-              echo "**The factory hands this issue to a developer**"
-            fi
-            echo
-            jq -r '.summary' "$d"
-            echo
-            jq -r '.explanation' "$d"
-          } > "$RUNNER_TEMP/factory/comment.md"
+          AUTHOR="$(gh issue view "$ISSUE" --json author --jq .author.login || true)" \
+            node .github/factory/hand-over.mjs triage "$RUNNER_TEMP/factory" > "$RUNNER_TEMP/factory/comment.md"
           if [ -n "$PR" ]; then
             # The status of the issue still shows the pull request, which stays open for the developer.
             gh issue comment "$REPLY" --body-file "$RUNNER_TEMP/factory/comment.md"
@@ -700,39 +694,12 @@ jobs:
         run: |
           set -euo pipefail
           f="$RUNNER_TEMP/factory"
-          {
-            if [ -n "$PR" ]; then
-              echo "**The factory hands this pull request to a developer**"
-            else
-              echo "**The factory hands this issue to a developer**"
-            fi
-            echo
-            if [ "$STATUS" = escalate ]; then
-              echo "The triage decided to change the memento, but the change needs a decision:"
-              echo
-              jq -r '.explanation' "$f/memento.json"
-            elif [ "$CHECK" = fail ]; then
-              echo "The memento change of the factory changes more than the definitions, the functional specs and the tests:"
-              echo
-              echo '```'
-              cat "$f/check.txt"
-              echo '```'
-            else
-              echo "The review of the memento change found problems:"
-              echo
-              jq -r '.problems[] | "- \(.)"' "$f/review.json"
-              if [ "$(jq '.notes | length' "$f/review.json")" -gt 0 ]; then
-                echo
-                echo "Notes:"
-                echo
-                jq -r '.notes[] | "- \(.)"' "$f/review.json"
-              fi
-            fi
-            if [ "$STATUS" != escalate ]; then
-              echo
-              echo "The change is in the artifact \`memento\` of [the run](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID})."
-            fi
-          } > "$f/comment.md"
+          if [ "$STATUS" = escalate ]; then kind=memento
+          elif [ "$CHECK" = fail ]; then kind=check
+          else kind=review
+          fi
+          AUTHOR="$(gh issue view "$ISSUE" --json author --jq .author.login || true)" \
+            node .github/factory/hand-over.mjs "$kind" "$f" > "$f/comment.md"
           if [ -n "$PR" ]; then
             gh issue comment "$REPLY" --body-file "$f/comment.md"
           else

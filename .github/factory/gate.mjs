@@ -11,9 +11,12 @@
 // error: people comment for many reasons.
 //
 // Usage: node gate.mjs   (in a step of the job gate)
-// Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_OUTPUT, MAX_REVISION_ROUNDS.
+// Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_OUTPUT, MAX_REVISION_ROUNDS,
+// FACTORY_DEVELOPER.
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
+import { assignDeveloper } from './developer.mjs';
+import { handOver } from './hand-over.mjs';
 import { LABELS } from './labels.mjs';
 
 export const ROLES_THAT_CAN_LABEL = ['admin', 'maintain', 'write', 'triage'];
@@ -181,7 +184,13 @@ async function main() {
     if (rounds >= max) {
       await comment(
         reply,
-        `**The factory hands this to a developer**\n\nIt has had ${rounds} rounds of review, the most the factory takes on one pull request. A developer can change the memento on the branch \`${pull.head.ref}\`, or close the pull request and open a new issue.`,
+        handOver({
+          author: issue.user.login,
+          pr: pull.number,
+          assigned: await assignDeveloper(issue.number, env),
+          why: `the factory has revised this change ${rounds} times, the most it does for one request.`,
+          developer: `Change the memento on the branch \`${pull.head.ref}\`, or close the pull request and open a new issue.`,
+        }),
       );
       await request(`/issues/${issue.number}/labels/${encodeURIComponent(LABELS.build.name)}`, { method: 'DELETE' }).catch(() => {});
       await request(`/issues/${issue.number}/labels`, { method: 'POST', body: JSON.stringify({ labels: [LABELS.developer.name] }) });
