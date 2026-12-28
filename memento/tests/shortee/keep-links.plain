@@ -21,6 +21,10 @@ After creating a short URL for `https://example.com/line`, `links.jsonl` holds e
 - `GET /Other12345` returns HTTP 404.
 - After creating another short URL, the file still starts with the same two lines, byte for byte.
 
+# keeps-rejected-scheme
+:App: starts with a `links.jsonl` of one `link-created` line with the alias `Mailto1234` and the URL `mailto:someone@example.com`.
+- `GET /Mailto1234` returns HTTP 308 with `Location` `mailto:someone@example.com`, also after a restart of :App:.
+
 ***acceptance tests***
 
 # cut-off-last-line
