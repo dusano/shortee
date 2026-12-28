@@ -12,7 +12,7 @@
 #   3. closes the open pull requests of the factory (branches factory/…) and the open issues with a factory label,
 #      with a comment, and deletes the branches factory/…;
 #   4. removes the previews of the preview host (PREVIEW_HOST);
-#   5. deploys the baseline's image to the production host, which also empties the app's data.
+#   5. deploys the baseline's image to the production host. The links that production keeps stay as they are.
 # Everything else (other issues and pull requests, the images in the GitHub Container Registry) is left as it is.
 name: shortee-reset
 run-name: "shortee-reset: ${{ inputs.action }}"
@@ -369,4 +369,4 @@ jobs:
           IMAGE: ${{ needs.reset.outputs.image }}
           URL: ${{ steps.railway.outputs.url }}
         run: |
-          echo "### Production at $URL runs the baseline again, with no data: \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Production at $URL runs the baseline again, with the links it had: \`$IMAGE\`" >> "$GITHUB_STEP_SUMMARY"

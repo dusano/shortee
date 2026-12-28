@@ -71,7 +71,7 @@ echo "::endgroup::"
 echo "::group::The app"
 api -X POST "$toolbox/process/session" -d '{"sessionId":"app"}' > /dev/null
 cmd="$(api -X POST "$toolbox/process/session/app/exec" \
-  -d "$(jq -nc --arg u "$url" '{command: ("cd /app && PORT=8080 APP_BASE_URL=" + $u + " NODE_ENV=production node dist/server.js"), runAsync: true}')" \
+  -d "$(jq -nc --arg u "$url" '{command: ("cd /app && PORT=8080 APP_BASE_URL=" + $u + " DATA_DIR=/data NODE_ENV=production node dist/server.js"), runAsync: true}')" \
   | jq -r .cmdId)"
 code=""
 for _ in $(seq 1 30); do

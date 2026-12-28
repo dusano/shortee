@@ -102,8 +102,9 @@ docker run --rm --init -p 8080:8080 -e PORT=8080 -e APP_BASE_URL=http://localhos
 
 The pull request's **Preview** section gives this line with its own image.
 
-The app reads two environment variables: `PORT`, the port it listens on, and `APP_BASE_URL`, its public address,
-which starts each short URL. It keeps its short URLs in memory, so a restart loses them, and it must run as one
+The app reads three environment variables: `PORT`, the port it listens on, `APP_BASE_URL`, its public address, which
+starts each short URL, and `DATA_DIR`, the folder where it keeps its short URLs (`/data` in the image). They survive a
+new version only if permanent storage is mounted there, for example with `-v shortee-data:/data`. It must run as one
 instance.
 
 **Preview.** Without a preview host, the pull request says how to run its image locally. With

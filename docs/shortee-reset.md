@@ -47,8 +47,8 @@ A reset:
 4. **removes the previews** on the preview host, if there is one ([Daytona](deploy-daytona.md): every sandbox and
    snapshot of this repository);
 5. **deploys the baseline's image to production**, if there is a production host and the baseline records an image.
-   The app starts again with no data. A baseline marked before the production host was set up records no image, so
-   production is left as it is, with a warning: mark the baseline again, which makes the image.
+   The links that production keeps are not touched. A baseline marked before the production host was set up records no
+   image, so production is left as it is, with a warning: mark the baseline again, which makes the image.
 
 The run's summary lists what it did.
 
@@ -56,5 +56,6 @@ The run's summary lists what it did.
 
 - Issues and pull requests that are not the factory's.
 - Closed issues and pull requests: they stay closed, as a record of each demo. GitHub cannot delete pull requests.
+- The links in production.
 - Changes outside `memento/`, such as workflows and docs.
 - The images in the GitHub Container Registry. They are small, and each is named by the hash of its code.
