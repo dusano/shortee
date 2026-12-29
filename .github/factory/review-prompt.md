@@ -35,8 +35,8 @@ The memento check (step ③) already made sure that only definitions, functional
 changed, or a developer approved the other changes (for example, a library in the implementation requirements). Do
 not check that again, and do not report such a change only because it is one.
 
-The rs-toolkit skills are installed. Use the `load-plain-reference` skill for the task "functional specs" to load
-the ***plain rules if you need them. The factory pins the version of rs-toolkit: skip the check
+The rs-toolkit skills are installed. Before you read the memento, use the `load-plain-reference` skill for the
+task "functional specs" to load the ***plain rules. The factory pins the version of rs-toolkit: skip the check
 `check-rs-toolkit-version`. Use no skill that changes files. Read files with the Read tool. Run each shell command
 on its own: no pipes, `;`, `&&`, loops or `cd`, which are refused.
 

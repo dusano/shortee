@@ -36,17 +36,14 @@ rs-toolkit skills are installed. The factory pins the version of rs-toolkit: ski
 Change the memento with the rs-toolkit skills, never by hand-writing ***plain sections:
 
 - `add-concept` for a new concept;
-- `add-functional-spec` for one new functionality, `add-functional-specs` for several (they check the
-  complexity of each spec and its conflicts with the existing ones);
+- `add-functional-spec` for one new functionality, `add-functional-specs` for several;
 - editing in place for a changed functionality;
 - `add-implementation-requirement` or `add-test-requirement` only when the change needs one;
 - `add-test-scenarios` for the test plain file of every new or changed functionality.
 
 These skills are written for a conversation with a user. Here there is none: wherever a skill would ask the
-user, take the clear pick yourself. When a skill reports a conflict with an existing spec, or a spec that is
-too complex, resolve it yourself when the issue and the decisions make the right choice clear (for example,
-split the spec). When they do not, stop: change nothing more and write the result with the status
-`escalate`.
+user, take the clear pick yourself, the one the issue and the decisions make clear. When there is no clear
+pick, stop: change nothing more and write the result with the status `escalate`.
 
 Then run `plain-healthcheck` and fix every failure it reports, until it passes.
 

@@ -1,7 +1,7 @@
 # Step ⑤ of the factory: regenerates the code from the memento.
 #
 # Claude Code regenerates the code of the top module of factory.yaml with the rs-toolkit regeneration engine
-# (the `regenerate` skill). The factory does not take its word for the result: it checks that no tracked file
+# (the `regenerate` skill; the prompt is .github/factory/regeneration-prompt.md). The factory does not take its word for the result: it checks that no tracked file
 # changed, and runs the unit tests and the conformance tests itself, with the scripts of memento/test_scripts.
 #
 # The regenerated code is not committed (src/ is in .gitignore). It is kept as the artifact
@@ -105,6 +105,25 @@ jobs:
           cp memento/test_scripts/*.sh "$RUNNER_TEMP/test_scripts/"
           cp .github/factory/regeneration-summary.mjs "$RUNNER_TEMP/"
 
+      # The prompt comes from the commit of the run, as the workflow does, not from the branch that is regenerated.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          path: .factory-tools
+          sparse-checkout: .github/factory
+          persist-credentials: false
+
+      - name: Write the prompt
+        env:
+          SPEC: ${{ steps.setup.outputs.spec }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/factory"
+          mv .factory-tools/.github/factory "$RUNNER_TEMP/factory-tools"
+          rm -rf .factory-tools
+          t="$RUNNER_TEMP/factory-tools"
+          node "$t/prompt.mjs" "$t/regeneration-prompt.md" "$RUNNER_TEMP/factory/prompt.md" none "SPEC=$SPEC"
+
       # Uploads the progress as artifacts progress-NNN while Claude Code runs, for the job start to show.
       - name: Upload the progress
         uses: ./.github/actions/progress-uploader
@@ -119,23 +138,11 @@ jobs:
         with:
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
           progress-file: ${{ runner.temp }}/claude-progress.json
-          prompt: |
-            You are the regeneration step of a regenerative software factory, running in CI. There is no user to
-            answer questions: never ask one.
-
-            Use the `regenerate` skill to regenerate `${{ steps.setup.outputs.spec }}` with the rs-toolkit
-            regeneration engine (codeplain is not installed: do not ask which engine to use). The factory pins the
-            version of rs-toolkit: skip the check `check-rs-toolkit-version`. Work from the folder of that module,
-            where its config.yaml is: the working files go to `memento/plain_module/` and `memento/.rs-toolkit/`,
-            and the final copy goes to the build-dest of config.yaml (`src/` at the root of the repository, which
-            is empty).
-
-            Change no file that git tracks: the specs are the source of truth, and generated code is never fixed
-            by changing them. Run no git command that changes the repository. When the specs contradict each other
-            or cannot be implemented, stop and explain why in your last message.
+          prompt: Read the file ${{ runner.temp }}/factory/prompt.md and follow its instructions.
           model: ${{ vars.FACTORY_MODEL || 'claude-opus-5-6' }}
           max-turns: 500
           allowed-tools: "Read,Write,Edit,Glob,Grep,Skill,TodoWrite,Bash"
+          add-dir: ${{ runner.temp }}/factory
           disallowed-tools: "Bash(git push:*),Bash(git commit:*),Bash(git reset:*),Bash(git checkout:*),Bash(git restore:*),Bash(git stash:*),Bash(git clean:*),Bash(gh:*)"
 
       # The factory does not take the agent's word for it: it checks the repository and runs the tests itself. When a

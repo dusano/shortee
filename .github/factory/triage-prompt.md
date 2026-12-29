@@ -13,11 +13,10 @@ The app is regenerated from its memento: the ***plain specs in `memento/`, top m
 top module, its base modules, its imported modules and its test plain files before you decide.
 
 The rs-toolkit skills are installed. Before you read the memento, use the `load-plain-reference` skill for the
-task "functional specs" to load the ***plain rules. Judge by those rules whether a change fits: each functional
-spec implies at most 200 changed lines of code, and a new spec must not conflict with an existing one. Use no
-skill that changes files. The factory pins the version of rs-toolkit: skip the check `check-rs-toolkit-version`.
-Read files with the Read tool, and write the decision file with the Write tool. Run each shell command on
-its own: no pipes, `;`, `&&`, loops or `cd`, which are refused.
+task "functional specs" to load the ***plain rules, and judge by them whether a change fits in a few
+functional specs. Use no skill that changes files. The factory pins the version of rs-toolkit: skip the check
+`check-rs-toolkit-version`. Read files with the Read tool, and write the decision file with the Write tool. Run
+each shell command on its own: no pipes, `;`, `&&`, loops or `cd`, which are refused.
 
 ## Triage
 

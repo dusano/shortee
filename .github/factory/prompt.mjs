@@ -2,9 +2,9 @@
 //
 // Every {{KEY}} becomes its value. A part only for issues, only for revision rounds or only for a change that a developer
 // approved stands between <!-- issue --> and <!-- /issue --> (or revision, or approval): the part of the mode is kept
-// (without its markers), the others are left out.
+// (without its markers), the others are left out. With the mode none (a prompt without such parts), all are left out.
 //
-// Usage: node prompt.mjs <template> <output> <issue|revision|approval> [KEY=VALUE ...]
+// Usage: node prompt.mjs <template> <output> <issue|revision|approval|none> [KEY=VALUE ...]
 import { readFileSync, writeFileSync } from 'node:fs';
 
 export function render(template, mode, values) {
@@ -21,8 +21,8 @@ export function render(template, mode, values) {
 
 if (process.argv[1]?.endsWith('prompt.mjs')) {
   const [template, output, mode, ...pairs] = process.argv.slice(2);
-  if (!template || !output || !['issue', 'revision', 'approval'].includes(mode)) {
-    console.error('usage: prompt.mjs <template> <output> <issue|revision|approval> [KEY=VALUE ...]');
+  if (!template || !output || !['issue', 'revision', 'approval', 'none'].includes(mode)) {
+    console.error('usage: prompt.mjs <template> <output> <issue|revision|approval|none> [KEY=VALUE ...]');
     process.exit(2);
   }
   const values = Object.fromEntries(pairs.map((p) => [p.slice(0, p.indexOf('=')), p.slice(p.indexOf('=') + 1)]));
