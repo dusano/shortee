@@ -20,7 +20,7 @@ reset deploys again.
 
 Marking the baseline first makes that image, every time: it regenerates the memento on main and tests the code (step
 ⑤ of the factory), builds its image in this repository (step ⑥), and deploys it to production. This takes as long as a
-factory run, about 10 minutes, and uses the Anthropic API key. If any of it fails, the baseline stays where it was.
+factory run, about 10 minutes, and uses the Amazon Bedrock API key. If any of it fails, the baseline stays where it was.
 Code regenerated from the same memento is never quite the same, so try the app after marking; if something is not
 right, mark the baseline again.
 

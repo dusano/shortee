@@ -136,7 +136,8 @@ jobs:
         id: claude
         uses: ./.github/actions/claude
         with:
-          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          bedrock-api-key: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
+          aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
           progress-file: ${{ runner.temp }}/claude-progress.json
           prompt: Read the file ${{ runner.temp }}/factory/prompt.md and follow its instructions.
           model: ${{ vars.FACTORY_MODEL || 'claude-opus-5-6' }}

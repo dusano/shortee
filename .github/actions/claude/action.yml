@@ -20,8 +20,11 @@ inputs:
   prompt:
     description: The prompt
     required: true
-  anthropic-api-key:
-    description: The API key of Anthropic
+  bedrock-api-key:
+    description: The API key of Amazon Bedrock, through which Claude Code uses the model
+    required: true
+  aws-region:
+    description: The AWS region of Amazon Bedrock
     required: true
   model:
     description: The model
@@ -112,7 +115,9 @@ runs:
       id: run
       shell: bash
       env:
-        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
+        CLAUDE_CODE_USE_BEDROCK: "1"
+        AWS_BEARER_TOKEN_BEDROCK: ${{ inputs.bedrock-api-key }}
+        AWS_REGION: ${{ inputs.aws-region }}
         CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
         # The version of factory.yaml, not a newer one.
         DISABLE_AUTOUPDATER: "1"
@@ -125,6 +130,7 @@ runs:
         PROGRESS_FILE: ${{ inputs.progress-file }}
       run: |
         set -euo pipefail
+        [ -n "$AWS_BEARER_TOKEN_BEDROCK" ] || { echo "::error::The secret AWS_BEARER_TOKEN_BEDROCK is not set (see README.md)."; exit 1; }
         out="$RUNNER_TEMP/claude-execution-output.json"
         echo "execution_file=$out" >> "$GITHUB_OUTPUT"
         # Claude Code's own tools (Read, Glob, Grep) run outside the sandbox of its commands: they may not read the
