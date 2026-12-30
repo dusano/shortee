@@ -31,4 +31,30 @@ Submitting :ShortenForm: with URL :BaseUrl: followed by `/abc` shows `Invalid ho
 - The URL textbox still holds that URL.
 - `Your new URL has been created successfully!` is not shown.
 
+# alias-bad-format
+Submitting :ShortenForm: with URL `https://example.com/alias` and each of the aliases `my_website`, `my website`, `café`, `ab` and 31 times `a` shows `Alias does not have a valid format` under the alias field.
+- The alias textbox has `aria-invalid="true"` and still holds the submitted alias; the URL textbox still holds `https://example.com/alias`.
+- `Your new URL has been created successfully!` is not shown.
+
+# alias-accepted
+Submitting :ShortenForm: with URL `https://example.com/alias` and each of the aliases `a-1`, `-Edge-` and 30 times `b` shows `Your new URL has been created successfully!`.
+
+# alias-taken
+After creating a short URL for `https://example.com/taken` with alias `Taken-Site`, submitting :ShortenForm: with the same URL and alias shows `Alias is already taken` under the alias field.
+- The alias textbox has `aria-invalid="true"` and still holds `Taken-Site`; the URL textbox still holds `https://example.com/taken`.
+- `Your new URL has been created successfully!` is not shown.
+
+# alias-other-case-accepted
+After creating a short URL with alias `Case-Site`, submitting :ShortenForm: with URL `https://example.com/case` and alias `case-site` shows `Your new URL has been created successfully!`.
+
+# both-fields-invalid
+Submitting :ShortenForm: with URL `not a url` and alias `no_good` shows both `URL does not have a valid format` and `Alias does not have a valid format`.
+- The URL textbox still holds `not a url` and the alias textbox `no_good`.
+
+# rejected-url-keeps-alias-free
+After a submission with URL `not a url` and alias `Still-Free` is rejected, with `Still-Free` still in the alias textbox, submitting :ShortenForm: with URL `https://example.com/free` and alias `Still-Free` shows `Your new URL has been created successfully!`.
+
+# same-alias-at-once
+Of five submissions of :ShortenForm: sent at the same time with URL `https://example.com/race` and alias `Race-Site`, one shows `Your new URL has been created successfully!` and four show `Alias is already taken`.
+
 ***acceptance tests***
