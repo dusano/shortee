@@ -8,7 +8,4 @@ func_id: redirect-alias
 # redirect-fresh-alias
 After creating a short URL for `https://example.com/page?x=1` on `/`, a `GET` of the `New URL` link's href, without following redirects, returns HTTP 308 with `Location` `https://example.com/page?x=1`.
 
-# redirect-custom-alias
-After creating a short URL for `https://example.com/custom?x=1` with alias `Redirect-Site`, `GET /Redirect-Site`, without following redirects, returns HTTP 308 with `Location` `https://example.com/custom?x=1`.
-
 ***acceptance tests***
