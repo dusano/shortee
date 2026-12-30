@@ -1,0 +1,33 @@
+---
+module: shortee
+func_id: check-website
+---
+
+***conformance tests***
+
+# existing-website-accepted
+Submitting :ShortenForm: with each of the URLs `https://www.museudofado.pt/en` and `https://ipv6.example/page` shows `Your new URL has been created successfully!`.
+
+# unknown-website-rejected
+Submitting :ShortenForm: with each of the URLs `https://www.museudofado/` and `http://localhost:1/page` and the alias `unknown-site` shows an error :Alert: `This link appears to be invalid. Please check the URL and try again.`.
+- The URL textbox still holds the submitted URL and does not have `aria-invalid="true"`; the alias textbox still holds `unknown-site`.
+- `Your new URL has been created successfully!` is not shown.
+- `GET /unknown-site` returns HTTP 404.
+
+# website-without-address-rejected
+Submitting :ShortenForm: with URL `https://no-address.example/` shows `This link appears to be invalid. Please check the URL and try again.`.
+- `Your new URL has been created successfully!` is not shown.
+
+# unknown-website-and-invalid-alias
+Submitting :ShortenForm: with URL `https://www.museudofado/` and alias `x` shows `This link appears to be invalid. Please check the URL and try again.`, and `Alias must be 3 to 50 letters, digits or hyphens` under the alias field.
+
+# ip-address-accepted
+Submitting :ShortenForm: with each of the URLs `http://192.0.2.1/page` and `http://[fd00::1]/page` shows `Your new URL has been created successfully!`.
+
+***acceptance tests***
+
+# failed-lookup-accepted
+Submitting :ShortenForm: with URL `https://failing.example/` shows `Your new URL has been created successfully!`, and not `This link appears to be invalid. Please check the URL and try again.`.
+
+# unanswered-lookup-accepted
+Submitting :ShortenForm: with URL `https://silent.example/` shows `Your new URL has been created successfully!` within 5 seconds.

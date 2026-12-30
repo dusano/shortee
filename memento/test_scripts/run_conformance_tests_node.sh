@@ -1,7 +1,7 @@
 #!/bin/bash
 # Runs Vitest HTTP conformance tests against a prepared Node.js (Express) build (activate-only variant).
 # prepare_environment_node.sh must have run first: it stages, installs and builds.
-# This script only starts the built app, runs the tests and stops the app.
+# This script only starts a local test DNS server and the built app, runs the tests and stops both.
 # Usage: run_conformance_tests_node.sh <build_folder> <conformance_tests_folder>
 # Exit codes: 69 unrecoverable invocation error, 1 no tests discovered, else Vitest's code.
 
@@ -66,13 +66,14 @@ export CI=true
 echo "APP_PORT: $APP_PORT (from $WORKING_FOLDER/.prepared_env)"
 echo "APP_BASE_URL: $APP_BASE_URL"
 
-banner 7 "Start the app"
+banner 7 "Start the test DNS server and the app"
 if curl -s -o /dev/null "$APP_URL/"; then
   echo "Error: something already answers on $APP_URL - stop it, or prepare with another APP_PORT."
   exit $UNRECOVERABLE_ERROR_EXIT_CODE
 fi
 STAGED_TESTS_FOLDER="$WORKING_FOLDER/conformance_tests"
 APP_PID=""
+DNS_PID=""
 # The links of the tests go to an empty folder of their own, removed on exit.
 DATA_DIR="$(mktemp -d "${TMPDIR:-/tmp}/shortee_data.XXXXXX")" || exit $UNRECOVERABLE_ERROR_EXIT_CODE
 export DATA_DIR
@@ -84,9 +85,88 @@ cleanup() {
     kill "$APP_PID" 2>/dev/null
     wait "$APP_PID" 2>/dev/null
   fi
-  rm -rf "$STAGED_TESTS_FOLDER" "$WORKING_FOLDER/vitest.conformance.config.mjs" "$DATA_DIR"
+  if [ -n "$DNS_PID" ]; then
+    echo "Stopping test DNS server (pid $DNS_PID)"
+    kill "$DNS_PID" 2>/dev/null
+    wait "$DNS_PID" 2>/dev/null
+  fi
+  rm -rf "$STAGED_TESTS_FOLDER" "$WORKING_FOLDER/vitest.conformance.config.mjs" "$DATA_DIR" "$TEST_DNS_SCRIPT" "$TEST_DNS_PORT_FILE"
 }
 trap cleanup EXIT
+# The app and the apps that tests start ask this local DNS server, so no test needs the internet.
+# Its answers are the ones that the test reqs of shortee.plain list.
+TEST_DNS_SCRIPT="$WORKING_FOLDER/test_dns_server.mjs"
+TEST_DNS_PORT_FILE="$WORKING_FOLDER/.test_dns_port"
+rm -f "$TEST_DNS_PORT_FILE"
+cat > "$TEST_DNS_SCRIPT" <<'EOF'
+import dgram from 'node:dgram';
+import { renameSync, writeFileSync } from 'node:fs';
+
+const TYPE_A = 1;
+const TYPE_AAAA = 28;
+const NOERROR = 0;
+const SERVFAIL = 2;
+const NXDOMAIN = 3;
+const IPV4 = Buffer.from([192, 0, 2, 1]);
+const IPV6 = Buffer.from('20010db8000000000000000000000001', 'hex');
+const zone = {
+  'example.com': { [TYPE_A]: IPV4 },
+  'www.museudofado.pt': { [TYPE_A]: IPV4 },
+  'ipv6.example': { [TYPE_AAAA]: IPV6 },
+  'no-address.example': {},
+};
+
+const socket = dgram.createSocket('udp4');
+socket.on('message', (query, peer) => {
+  const labels = [];
+  let offset = 12;
+  while (query[offset]) {
+    labels.push(query.toString('latin1', offset + 1, offset + 1 + query[offset]));
+    offset += query[offset] + 1;
+  }
+  const name = labels.join('.').toLowerCase();
+  const type = query.readUInt16BE(offset + 1);
+  if (name === 'silent.example') return;
+
+  const records = Object.hasOwn(zone, name) ? zone[name] : undefined;
+  const address = records?.[type];
+  const code = name === 'failing.example' ? SERVFAIL : records ? NOERROR : NXDOMAIN;
+  const header = Buffer.alloc(12);
+  query.copy(header, 0, 0, 2);
+  header.writeUInt16BE(0x8180 | code, 2);
+  header.writeUInt16BE(1, 4);
+  header.writeUInt16BE(address ? 1 : 0, 6);
+  const parts = [header, query.subarray(12, offset + 5)];
+  if (address) {
+    const record = Buffer.alloc(12);
+    record.writeUInt16BE(0xc00c, 0);
+    record.writeUInt16BE(type, 2);
+    record.writeUInt16BE(1, 4);
+    record.writeUInt16BE(address.length, 10);
+    parts.push(record, address);
+  }
+  socket.send(Buffer.concat(parts), peer.port, peer.address);
+});
+socket.bind(0, '127.0.0.1', () => {
+  const portFile = process.argv[2];
+  writeFileSync(`${portFile}.tmp`, String(socket.address().port));
+  renameSync(`${portFile}.tmp`, portFile);
+});
+EOF
+echo "+ node $TEST_DNS_SCRIPT $TEST_DNS_PORT_FILE"
+node "$TEST_DNS_SCRIPT" "$TEST_DNS_PORT_FILE" &
+DNS_PID=$!
+for i in $(seq 1 100); do
+  if [ -f "$TEST_DNS_PORT_FILE" ]; then break; fi
+  if ! kill -0 "$DNS_PID" 2>/dev/null; then break; fi
+  sleep 0.1
+done
+if [ ! -f "$TEST_DNS_PORT_FILE" ]; then
+  echo "Error: the test DNS server did not start."
+  exit $UNRECOVERABLE_ERROR_EXIT_CODE
+fi
+export DNS_SERVER="127.0.0.1:$(cat "$TEST_DNS_PORT_FILE")"
+echo "DNS_SERVER: $DNS_SERVER"
 # The server is started with node directly, so the pid is the server itself and the kill reaches it.
 echo "+ node dist/server.js (PORT=$PORT)"
 node dist/server.js &

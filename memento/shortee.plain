@@ -51,11 +51,28 @@ base:
 
 - The copy uses the browser Clipboard API.
 
+- The website lookup uses `resolve4` and `resolve6` of a `Resolver` from `node:dns/promises`, not `dns.lookup`.
+  - The website does not exist only when both fail with `ENOTFOUND` or `ENODATA`; any other error is a failed lookup.
+  - The 3 seconds are the limit for the whole lookup, retries included.
+  - The optional environment variable `DNS_SERVER`, e.g. `127.0.0.1:5353`, names the DNS server to ask; without it, the DNS servers of the machine are asked.
+
+- The website lookup ends before the check whether the alias is taken, so that nothing asynchronous runs between that check and reserving the alias.
+
+- :UnitTests: do not ask a DNS server outside the machine.
+
 ***test reqs***
 
-- :ConformanceTests: of `keep-links` do not use the :App: at :BaseUrl:: each starts its own with `node dist/server.js` in the working directory of the test run, on a free port, with `APP_BASE_URL` set to that port's origin and a temporary `DATA_DIR`, and stops it at the end. A restart keeps the port and `DATA_DIR`.
+- :ConformanceTests: of `keep-links` do not use the :App: at :BaseUrl:: each starts its own with `node dist/server.js` in the working directory of the test run, on a free port, with `APP_BASE_URL` set to that port's origin, a temporary `DATA_DIR` and the `DNS_SERVER` of the test run, and stops it at the end. A restart keeps the port and `DATA_DIR`.
 
 - :ConformanceTests: that start :App: with a prepared `links.jsonl` write its lines themselves, in the format that the implementation reqs give, not with code of :App:.
+
+- :ConformanceTests: get every DNS answer from the local test DNS server that the run script starts and names in `DNS_SERVER`; they start no DNS server themselves. It answers by host name:
+  - `example.com` and `www.museudofado.pt`: an IPv4 address only
+  - `ipv6.example`: an IPv6 address only
+  - `no-address.example`: the name exists, without an address
+  - `failing.example`: a server failure (`SERVFAIL`)
+  - `silent.example`: no answer
+  - any other name: unknown (`NXDOMAIN`)
 
 ***functional specs***
 
@@ -102,3 +119,12 @@ After a successful submission, :ResultArea: ends with a link `Shorten another` t
 - The message shows in red under the alias field, which has `aria-invalid="true"` and a red outline; :ResultArea: shows nothing about the alias.
 - The URL and the alias are both checked on every submission; when both are rejected, both errors show.
 - When several submissions ask for the same free alias at the same time, one gets it and the others are rejected as taken.
+
+# check-website
+:ShortenForm: rejects a URL that passes the checks of `validate-input` when its website does not exist: nothing is stored, and the page still shows :ShortenForm:, with the submitted values in the URL field and the alias field.
+- A website does not exist when the public DNS answers that the host name of the URL is unknown, or that it has neither an IPv4 nor an IPv6 address.
+- The host name is looked up exactly as written, without adding a local search domain; `https://www.museudofado/` is rejected.
+- :App: never connects to the website: a URL of a missing page on an existing website is accepted.
+- :ResultArea: shows an error :Alert: `This link appears to be invalid. Please check the URL and try again.`; the URL field has no `aria-invalid="true"` and no red outline.
+- A URL with an IP address instead of a host name is accepted without a lookup.
+- When the lookup fails or gives no answer within 3 seconds, the URL is accepted, without an extra message.
