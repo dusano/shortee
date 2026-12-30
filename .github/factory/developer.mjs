@@ -1,11 +1,11 @@
 // Assigns an issue to the developer who takes it over from the factory. GitHub notifies that person.
 //
-// The developer is the person in the repository variable FACTORY_DEVELOPER (a GitHub username). When it is not set, or
+// Any person with write access is a developer and can take the issue over (turn.mjs). This one is asked first: the person in the repository variable FACTORY_DEVELOPER (a GitHub username). When it is not set, or
 // GitHub does not assign that person, it is the first admin of the repository: the one with the oldest GitHub account,
 // as GitHub does not say in which order it lists them. When that fails too, the issue is assigned to nobody. An error
 // here never stops the hand-over.
 //
-// Only this person can approve a change that the factory may not make itself (findDeveloper, for gate.mjs).
+// The same person is asked to review a change that the factory may not make itself (findDeveloper, for draft-review.mjs).
 //
 // assignDeveloper returns { login, note }: who was assigned ('' for nobody), and for the developer, how to set the variable ('' when
 // it is set and works).

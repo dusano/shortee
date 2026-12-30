@@ -9,13 +9,13 @@ export const LABELS = {
   build: {
     name: 'factory:build',
     color: '5319E7',
-    description: 'Add to have the factory build this issue. Only the person who adds it can ship the result.',
+    description: 'Add to have the factory build this issue.',
     was: 'factory',
   },
   ship: {
     name: 'factory:ship',
     color: '5319E7',
-    description: 'Add to put what the factory built live. Only the person who added factory:build can.',
+    description: 'Add to put what the factory built live. For the issue author, the starter and developers.',
   },
   answers: {
     name: 'factory:needs-answers',
@@ -26,7 +26,7 @@ export const LABELS = {
   developer: {
     name: 'factory:needs-developer',
     color: 'D93F0B',
-    description: 'The factory handed the issue to a developer.',
+    description: 'With a developer (write access), who removes this label to give the issue back.',
   },
 };
 

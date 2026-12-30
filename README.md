@@ -22,18 +22,35 @@ Everything happens on the issue: you never need to open the pull request.
      `factory:needs-answers`. Answer in a comment (for example `1a, 2b`, or in your own words), and it continues.
    - If the request needs a developer (architecture, security, too big), it **hands the issue over** with the
      label `factory:needs-developer`, and says why. It assigns the issue to a developer, who takes over
-     and answers on the issue.
+     and answers on the issue. See [Whose turn it is](#whose-turn-it-is).
 4. **Try the change.** When the preview is ready, the status gives its link (or how to run it locally).
    - **Comment on the issue** to have the factory change it, for example *"The disclaimer should be at the bottom of
      the page"*. See [Feedback](#feedback).
-5. **Add the label `factory:ship`** to put it live. Only the starter can: the factory merges the pull request and
-   deploys it (step ⑦). A maintainer can also merge the pull request from GitHub, which deploys it the same way.
+5. **Add the label `factory:ship`** to put it live. The issue author, the starter and developers can: the factory
+   merges the pull request and deploys it (step ⑦). A maintainer can also merge the pull request from GitHub, which deploys it the same way.
 6. **Try it live, and close the issue** if you are happy with it. The factory does not close it. For a further change,
    open a new issue: the factory does not act on comments once the change is merged.
 
-The comments that count are those of the issue author and of the starter. The rules are the same for everyone,
-maintainers included. You get two emails per run: one when the status comment is created, and one when the run ends
-(or fails).
+The factory reads the comments of the issue author, of the starter and of developers. You get two
+emails per run: one when the status comment is created, and one when the run ends (or fails).
+
+## Whose turn it is
+
+The label `factory:needs-developer` says who can use the factory on an issue:
+
+| | Label on: a developer's turn | Label off: the turn of the issue author and the starter |
+|---|---|---|
+| `factory:build`, `factory:ship` | only developers; the factory removes the label from anyone else, and says why | anyone who can add labels starts it; the author, the starter and developers ship it |
+| Comments | only those of developers start something | only those of the author and the starter start something |
+
+The factory reads the comments of all of them; this is only about what starts it. Without the label, a comment by a
+developer starts nothing, also when they are the starter, except on an issue that they opened themselves.
+
+**A developer is anyone with write access** to the repository (the role Write, Maintain or Admin). The variable
+`FACTORY_DEVELOPER` only says whom the factory assigns and asks first. Any developer can **give the issue back** by removing
+the label, by adding `factory:build` again, or by
+[approving the pull request](#when-a-developer-has-to-decide). To keep the last word, they add the label again. When
+someone else removes the label, the factory puts it back.
 
 ## The steps
 
@@ -52,8 +69,8 @@ itself are not regenerated.
 
 ## Feedback
 
-While the factory's pull request is open, a comment by the issue author or the starter on the issue (or on the pull
-request) starts a **revision round**. The factory reacts with 👀, reads the new comment together with the issue, the
+While the factory's pull request is open, a comment on the issue (or on the pull request) by someone
+[whose turn it is](#whose-turn-it-is) starts a **revision round**. The factory reacts with 👀, reads the new comment together with the issue, the
 earlier comments, reviews and comments on lines of the diff, and decides:
 
 - **Revise.** Steps ② to ⑥ run again on the pull request's branch. The memento check and the memento review check the
@@ -74,19 +91,19 @@ stop the rounds, remove the label `factory:build` from the issue.
 The factory may not change how the app is built or tested: the implementation and test requirements. When a request
 needs such a change (for example, a new library), the memento check refuses it, and the factory:
 
-- opens a pull request with the change, marks the refused lines, and asks the developer (`FACTORY_DEVELOPER`) for a review;
-- assigns the issue to the developer, and tells the person who asked.
+- opens a pull request with the change, marks the refused lines, and asks a developer (`FACTORY_DEVELOPER`) for a review;
+- assigns the issue to that developer, and tells the person who asked.
 
-The developer goes on in the pull request:
+Any developer can go on in the pull request:
 
 1. **Change anything in the memento,** on GitHub or by pushing to the branch. (Only the memento: with other files changed,
    the factory does not go on.)
 2. **Approve the pull request:** *Files changed* → *Review changes* → *Approve*. The factory goes on with steps ④ to ⑥ for
    exactly the approved commit. After a later commit, approve again.
 
-Only the developer's approval counts. When the memento review (④) finds problems with the approved commit, the developer
+Only the approval of a developer (anyone with write access) counts. When the memento review (④) finds problems with the approved commit, the developer
 corrects them, or approves the same commit again to overrule the review. Then comments start revision rounds as usual,
-and the starter ships with `factory:ship`. A revision may keep what the developer approved; any new change to the
+and the issue author or the starter ships with `factory:ship`. A revision may keep what the developer approved; any new change to the
 requirements needs a new approval.
 
 The same works whenever an issue with an open pull request of the factory has the label `factory:needs-developer`. If the
@@ -97,9 +114,9 @@ pull request has conflicts with the main branch, resolve them before you approve
 | Label | Who adds it | What it does |
 |---|---|---|
 | `factory:build` | a person with the role Triage or higher | starts the factory on the issue; that person is the starter |
-| `factory:ship` | the starter | merges the factory's pull request and deploys it; the factory removes it from anyone else, and says why |
+| `factory:ship` | the issue author, the starter or a developer | merges the factory's pull request and deploys it; the factory removes it from anyone else, and says why |
 | `factory:needs-answers` | the factory | the factory waits for answers to its questions |
-| `factory:needs-developer` | the factory | the factory handed the issue to a developer, and assigned it to them |
+| `factory:needs-developer` | the factory, or a developer | [only developers can use the factory on the issue](#whose-turn-it-is), until one of them removes the label |
 
 The factory creates the labels, with these names and descriptions, the first time an issue is opened (and renames
 the labels `factory` and `factory:needs-info` of earlier versions).
@@ -218,8 +235,9 @@ production, every time (about 10 minutes). Try the app afterwards; if something 
 ## Security
 
 - **Who can start it:** only users with the role Triage or higher can add labels, so only they can start the factory
-  with `factory:build`, and only the starter can ship with `factory:ship`. Only the comments of the issue author and
-  of the starter, on the issue and on its pull request, reach Claude Code, and only theirs start a revision round.
+  with `factory:build`, and only the issue author, the starter and developers (people with write access) can ship with
+  `factory:ship`. Only the comments of these people, on the issue and on its pull request,
+  reach Claude Code, and only those of someone [whose turn it is](#whose-turn-it-is) start a revision round. While the issue is with a developer, only developers can do any of this.
 - **What Triage users can do:** start, steer and ship through the factory; nothing else (no push, no merge from
   GitHub, no workflows, no secrets).
 - **What Claude Code can do:** the jobs that run Claude Code have no GitHub token and can only read the repository.

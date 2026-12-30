@@ -1,10 +1,10 @@
 // Builds the input of a revision round from the review of a factory pull request, and counts the rounds.
 //
-// A revision round starts when the issue author or the starter (who added the label factory:build) comments on the
+// A revision round starts with a comment of whose turn it is (turn.mjs) on the
 // open pull request of the factory, or on its issue. The file holds the pull request (its title, its description and
 // its commits) and the review, oldest first: comments on the pull request, the text of reviews, comments on lines of
 // the diff (with the lines they are on), and comments on the issue since the pull request was opened. Only what the
-// factory can trust is kept: what the issue author and the starter wrote, and the replies of the factory itself.
+// factory can trust is kept: what the issue author, the starter and the developers wrote, and the replies of the factory itself.
 // What came after the last reply of the factory is marked as new: that is what the round answers.
 //
 // Every round ends with one reply of the factory, on the pull request or on the issue, which starts with
@@ -14,8 +14,9 @@
 //
 // Usage: node pull-request.mjs <pull request> <issue> <output file>
 // Prints `round=<n>`, `revision=<n>` and `approved=<commit>` (the last commit a developer approved, if any) for
-// $GITHUB_OUTPUT. Environment: GH_TOKEN, GITHUB_REPOSITORY, DEVELOPER (whose review counts too, after an approval).
+// $GITHUB_OUTPUT. Environment: GH_TOKEN, GITHUB_REPOSITORY, DEVELOPERS (their GitHub usernames, by commas).
 import { writeFileSync } from 'node:fs';
+import { isIn, same, turnOf } from './turn.mjs';
 
 export const ROUND_MARKER = '<!-- factory-round';
 
@@ -70,15 +71,14 @@ async function main() {
   // The comments on the issue since the pull request was opened: feedback given on the issue.
   const issueComments = (await all(`/issues/${issueNumber}/comments`)).filter((c) => c.created_at >= pull.created_at);
   const events = await all(`/issues/${issueNumber}/events`);
-  const added = events.filter((e) => e.event === 'labeled' && e.label?.name === 'factory:build' && e.actor?.type !== 'Bot');
-  const starter = added.length ? (added[added.length - 1].actor?.login ?? '') : '';
-  const same = (a, b) => !!a && a.toLowerCase() === (b ?? '').toLowerCase();
+  const developers = (process.env.DEVELOPERS ?? '').split(',');
+  const { starter } = turnOf(events, developers);
 
   const who = async (user) => {
     if (!user || user.type === 'Bot') return null;
     if (same(user.login, issue.user.login)) return `${user.login} (the issue author)`;
     if (same(user.login, starter)) return `${user.login} (who started the factory on the issue)`;
-    return same(user.login, process.env.DEVELOPER) ? `${user.login} (the developer)` : null;
+    return isIn(developers, user.login) ? `${user.login} (a developer)` : null;
   };
 
   const items = [];
