@@ -127,7 +127,7 @@ To let someone change the app by themselves, give them the role **Triage** on th
 team with that role is easiest). They can then open issues, start the factory with `factory:build`, steer it with
 comments, and ship it with `factory:ship`. They cannot push, merge from GitHub, run workflows or read secrets, and they
 change the app only through the memento, which the memento check and the memento review guard. Their runs use your
-Amazon Bedrock API key: set a spending limit on it. `shortee-reset` stays with maintainers (it needs the role Write).
+API key (of Amazon Bedrock or Anthropic): set a spending limit on it. `shortee-reset` stays with maintainers (it needs the role Write).
 
 Anyone else who opens an issue gets a comment that only authorized users can use the factory, and how to ask for access. A
 maintainer can also start the factory on their issue.
@@ -170,16 +170,17 @@ pull request was merged in between), ⑦ is 🔴 and nothing is deployed.
 1. **Fork** the repository.
 2. **Allow pull requests from Actions:** Settings → Actions → General → Workflow permissions →
    *Allow GitHub Actions to create and approve pull requests*.
-3. **Add the Amazon Bedrock API key**, which Claude Code uses:
+3. **Add an API key** for Claude Code: of Amazon Bedrock or of Anthropic. If both are set, the factory uses Bedrock.
 
    ```sh
-   gh secret set AWS_BEARER_TOKEN_BEDROCK -R <owner>/<repo>
+   gh secret set AWS_BEARER_TOKEN_BEDROCK -R <owner>/<repo>   # Amazon Bedrock
+   gh secret set ANTHROPIC_API_KEY -R <owner>/<repo>          # or Anthropic
    ```
 
-   Create a long-term key in the [Amazon Bedrock console](https://console.aws.amazon.com/bedrock/) (a short-term key
-   lasts 12 hours at most). The AWS account needs access to the Anthropic models, and Claude Opus 5.6 needs
-   [data retention](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html) turned on in the region.
-   The region is `us-east-1`; for another one, set the variable `AWS_REGION`.
+   For Bedrock, create a long-term key in the [Amazon Bedrock console](https://console.aws.amazon.com/bedrock/) (a
+   short-term key lasts 12 hours at most). The AWS account needs access to the Anthropic models, and Claude Opus 5.6
+   needs the [data retention](https://docs.aws.amazon.com/bedrock/latest/userguide/data-retention.html) mode
+   `aws_review` in the region. The region is `us-east-1`; for another one, set the variable `AWS_REGION`.
 
    `-R` names your repository. Without it, `gh` picks one from the folder you are in, and in a clone of a fork that
    can be the original repository. Each `gh` command here has it.
@@ -199,7 +200,7 @@ Optional settings:
 |---|---|---|
 | `FACTORY_DEVELOPER` | variable | The GitHub username of the developer who takes over an issue from the factory. If not set, the first admin of the repository: the one with the oldest GitHub account. |
 | `AWS_REGION` | variable | The AWS region of Amazon Bedrock; `us-east-1` if not set. |
-| `FACTORY_MODEL` | variable | The model of Claude Code, as an Anthropic or an Amazon Bedrock model ID (`us.anthropic.claude-opus-5-6`); `claude-opus-5-6` if not set. |
+| `FACTORY_MODEL` | variable | The model of Claude Code; `claude-opus-5-6` if not set. A Bedrock model ID, like `us.anthropic.claude-opus-5-6`, works only with the Bedrock key. |
 | `PREVIEW_HOST` | variable | `daytona` for online previews; see [docs/deploy-daytona.md](docs/deploy-daytona.md). |
 | `DAYTONA_API_KEY` | secret | The Daytona API key, for `PREVIEW_HOST=daytona`. |
 | `PREVIEW_PLATFORMS` | variable | The platforms of the image; `amd64,arm64` if not set. `amd64` alone halves the build. |

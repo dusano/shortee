@@ -21,11 +21,14 @@ inputs:
     description: The prompt
     required: true
   bedrock-api-key:
-    description: The API key of Amazon Bedrock, through which Claude Code uses the model
-    required: true
+    description: The API key of Amazon Bedrock; when it is set, Claude Code uses Bedrock, not the Anthropic API
+    default: ""
   aws-region:
     description: The AWS region of Amazon Bedrock
-    required: true
+    default: us-east-1
+  anthropic-api-key:
+    description: The API key of Anthropic, used when there is no bedrock-api-key
+    default: ""
   model:
     description: The model
     required: true
@@ -115,7 +118,7 @@ runs:
       id: run
       shell: bash
       env:
-        CLAUDE_CODE_USE_BEDROCK: "1"
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
         AWS_BEARER_TOKEN_BEDROCK: ${{ inputs.bedrock-api-key }}
         AWS_REGION: ${{ inputs.aws-region }}
         CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
@@ -130,7 +133,18 @@ runs:
         PROGRESS_FILE: ${{ inputs.progress-file }}
       run: |
         set -euo pipefail
-        [ -n "$AWS_BEARER_TOKEN_BEDROCK" ] || { echo "::error::The secret AWS_BEARER_TOKEN_BEDROCK is not set (see README.md)."; exit 1; }
+        # Claude Code gets one key only: the one of Bedrock when it is set, else the one of Anthropic.
+        if [ -n "$AWS_BEARER_TOKEN_BEDROCK" ]; then
+          echo "Claude Code uses Amazon Bedrock in $AWS_REGION."
+          export CLAUDE_CODE_USE_BEDROCK=1
+          unset ANTHROPIC_API_KEY
+        elif [ -n "$ANTHROPIC_API_KEY" ]; then
+          echo "Claude Code uses the Anthropic API."
+          unset AWS_BEARER_TOKEN_BEDROCK AWS_REGION
+        else
+          echo "::error::Neither the secret AWS_BEARER_TOKEN_BEDROCK nor ANTHROPIC_API_KEY is set (see README.md)."
+          exit 1
+        fi
         out="$RUNNER_TEMP/claude-execution-output.json"
         echo "execution_file=$out" >> "$GITHUB_OUTPUT"
         # Claude Code's own tools (Read, Glob, Grep) run outside the sandbox of its commands: they may not read the
