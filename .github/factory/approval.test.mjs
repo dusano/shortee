@@ -1,4 +1,4 @@
-// Tests of the approval of a refused change: gate.mjs, draft-review.mjs, pull-request.mjs, developer.mjs and
+// Tests of whose turn it is on an issue, and of the approval of a refused change: turn.mjs, gate.mjs, issue.mjs, draft-review.mjs, pull-request.mjs, developer.mjs and
 // hand-over.mjs, with a stand-in for the GitHub API. Run: node --test .github/factory/
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,7 +10,9 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { findDeveloper } from './developer.mjs';
 import { addedLines, askForReview, marks } from './draft-review.mjs';
 import { comment } from './hand-over.mjs';
+import { LABELS } from './labels.mjs';
 import { approvedCommit } from './pull-request.mjs';
+import { BUILD, developersIn, NEEDS_DEVELOPER, turnOf } from './turn.mjs';
 
 const GATE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'gate.mjs');
 const SHA = 'a'.repeat(40);
@@ -22,7 +24,7 @@ function gate(t, name, event, world = {}) {
   const dir = mkdtempSync(path.join(tmpdir(), 'gate-'));
   t.after(() => rmSync(dir, { recursive: true }));
   const data = {
-    head: SHA, state: 'open', labels: ['factory:needs-developer'], comments: [], roles: { dev: 'admin', tia: 'triage' }, pulls: true,
+    head: SHA, state: 'open', labels: ['factory:needs-developer'], comments: [], roles: { dev: 'admin', max: 'write', tia: 'triage' }, pulls: true,
     commits: [{ author: BOT, commit: { author: { name: BOT.login } } }],
     events: [{ event: 'labeled', label: { name: 'factory:build' }, actor: { login: 'ana', type: 'User' } },
       { event: 'labeled', label: { name: 'factory:build' }, actor: BOT }],
@@ -40,7 +42,8 @@ function gate(t, name, event, world = {}) {
       const known = [
         [/^\\/pulls\\/66$/, pull], [/^\\/pulls\\/66\\/commits/, w.commits], [/^\\/pulls\\?/, w.pulls ? [pull] : []],
         [/^\\/issues\\/65$/, { number: 65, user: { login: 'eva' }, labels: w.labels.map((name) => ({ name })) }],
-        [/^\\/issues\\/65\\/events/, w.events], [/^\\/issues\\/66\\/comments/, w.comments], [/^\\/assignees\\//, {}],
+        [/^\\/issues\\/65\\/events/, w.events], [/^\\/issues\\/66\\/comments/, w.comments], [/^\\/issues\\/65\\/comments/, w.issueComments ?? []], [/^\\/assignees\\//, {}],
+        [/^\\/collaborators\\?/, Object.entries(w.roles).map(([login, role]) => ({ login, type: 'User', permissions: { push: ['write', 'maintain', 'admin'].includes(role) } }))],
       ].find(([re]) => re.test(p));
       const answer = role ? { role_name: w.roles[role[1]] ?? 'read' } : known?.[1];
       if (answer === undefined) throw new Error('unexpected ' + p);
@@ -59,9 +62,9 @@ function gate(t, name, event, world = {}) {
 }
 const review = (login, commit = SHA, state = 'approved') => ({ review: { state, commit_id: commit, user: { login } }, pull_request: { number: 66 } });
 
-test('the approval of the developer goes on with the approved commit; the starter stays who asked', (t) => {
+test('the approval of the developer goes on with the approved commit', (t) => {
   const { out, log } = gate(t, 'pull_request_review', review('Dev'));
-  assert.deepEqual(out, { go: 'true', mode: 'approval', issue: '65', pr: '66', reply: '66', starter: 'ana', commit: SHA, approver: 'Dev', reviewed: 'false' });
+  assert.deepEqual(out, { go: 'true', mode: 'approval', issue: '65', pr: '66', reply: '66', shipper: '', developers: 'dev,max', commit: SHA, approver: 'Dev', reviewed: 'false' });
   assert.equal(log, '');
 });
 
@@ -78,7 +81,7 @@ test('approvals that start nothing', (t) => {
   assert.equal(stranger.log, ''); // no answer to people from outside
   const colleague = gate(t, 'pull_request_review', review('tia'));
   assert.equal(colleague.out.go, 'false');
-  assert.match(colleague.log, /Only dev can approve/);
+  assert.match(colleague.log, /Only a developer, a person with write access to this repository, can approve/);
   const old = gate(t, 'pull_request_review', review('dev', OLD));
   assert.equal(old.out.go, 'false');
   assert.match(old.log, /look at it and approve again/);
@@ -88,6 +91,134 @@ test('approvals that start nothing', (t) => {
     assert.equal(quiet.log, '');
   }
   assert.equal(gate(t, 'pull_request_review', review('dev', SHA, 'commented')).out.go, 'false');
+});
+
+// The history of the labels of an issue: add(who, label) and remove(who, label).
+const actor = (login) => (login === 'bot' ? BOT : { login, type: 'User' });
+const add = (who, name, at = '2026-01-01') => ({ event: 'labeled', label: { name }, actor: actor(who), created_at: at });
+const remove = (who, name) => ({ event: 'unlabeled', label: { name }, actor: actor(who) });
+const HANDED_OVER = [add('ana', BUILD), remove('bot', BUILD), add('bot', NEEDS_DEVELOPER)];
+const APPROVED = [...HANDED_OVER, remove('bot', NEEDS_DEVELOPER), add('bot', BUILD)];
+const ROLES = { dev: 'admin', max: 'write', ana: 'triage', eva: 'triage', tia: 'triage' };
+const labelEvent = (who, name, labels, action = 'labeled') => ({
+  action, issue: { number: 65, state: 'open', user: { login: 'eva' }, labels: labels.map((l) => ({ name: l })) }, sender: { login: who }, label: { name },
+});
+const commentEvent = (who, labels) => ({
+  issue: { number: 65, user: { login: 'eva' }, labels: labels.map((name) => ({ name })) }, comment: { id: 9, user: { login: who } },
+});
+
+test('turnOf: only the developer and the factory give an issue back', () => {
+  assert.equal(turnOf(HANDED_OVER, ['dev', 'max']).withDeveloper, true);
+  assert.equal(turnOf([...HANDED_OVER, remove('ana', NEEDS_DEVELOPER)], ['dev', 'max']).withDeveloper, true);
+  assert.equal(turnOf([...HANDED_OVER, remove('Dev', NEEDS_DEVELOPER)], ['dev', 'max']).withDeveloper, false);
+  assert.equal(turnOf(APPROVED, ['dev', 'max']).withDeveloper, false);
+  assert.equal(turnOf([...APPROVED, add('dev', NEEDS_DEVELOPER)], ['dev', 'max']).withDeveloper, true);
+  assert.equal(turnOf([...HANDED_OVER, remove('ana', NEEDS_DEVELOPER)], []).withDeveloper, true); // no developer is known
+});
+
+test('a developer is anyone with write access, not only the person in FACTORY_DEVELOPER', (t) => {
+  const people = [['w', 'User', true], ['t', 'User', false], ['app[bot]', 'Bot', true]].map(([login, type, push]) => ({ login, type, permissions: { push } }));
+  assert.deepEqual(developersIn(people), ['w']);
+  assert.equal(gate(t, 'pull_request_review', review('max')).out.mode, 'approval');
+  assert.equal(gate(t, 'issues', labelEvent('max', BUILD, [BUILD]), { events: [...HANDED_OVER, add('max', BUILD)], roles: ROLES }).out.mode, 'issue');
+  const back = gate(t, 'issues', labelEvent('max', NEEDS_DEVELOPER, [], 'unlabeled'), { events: [...HANDED_OVER, remove('max', NEEDS_DEVELOPER)] });
+  assert.equal(back.log, '');
+});
+
+test('turnOf: a refused factory:build does not make a starter', () => {
+  assert.equal(turnOf(APPROVED, ['dev', 'max']).starter, 'ana');
+  assert.equal(turnOf([...HANDED_OVER, add('tia', BUILD), remove('bot', BUILD), ...APPROVED.slice(3)], ['dev', 'max']).starter, 'ana');
+  assert.equal(turnOf([...HANDED_OVER, remove('tia', NEEDS_DEVELOPER), add('tia', BUILD)], ['dev', 'max']).starter, 'ana');
+  assert.deepEqual(turnOf([...HANDED_OVER, add('dev', BUILD, '2026-02-02')], ['dev', 'max']), { withDeveloper: true, starter: 'dev', startedAt: '2026-02-02' });
+  assert.deepEqual(turnOf([], ['dev', 'max']), { withDeveloper: false, starter: '', startedAt: '' });
+});
+
+test('with the developer: nobody else starts or ships, also not by removing the label first', (t) => {
+  for (const events of [HANDED_OVER, [...HANDED_OVER, remove('eva', NEEDS_DEVELOPER)]]) {
+    for (const [name, says] of [[BUILD, 'Not started'], ['factory:ship', 'Not shipped']]) {
+      const { out, log } = gate(t, 'issues', labelEvent('eva', name, [name, BUILD]), { events, roles: ROLES });
+      assert.equal(out.go, 'false');
+      assert.match(log, new RegExp(`DELETE /issues/65/labels/${encodeURIComponent(name)}`));
+      assert.match(log, /POST \/issues\/65\/labels .*needs-developer/);
+      assert.match(log, new RegExp(`${says}.*This issue is with a developer, who`));
+    }
+  }
+});
+
+test('with the developer: the developer starts the factory, which gives the issue back, and ships', (t) => {
+  const start = gate(t, 'issues', labelEvent('dev', BUILD, [BUILD, NEEDS_DEVELOPER]), { events: [...HANDED_OVER, add('dev', BUILD)], roles: ROLES });
+  assert.equal(start.out.mode, 'issue');
+  assert.equal(start.out.developers, 'dev,max');
+  assert.match(start.log, /^DELETE \/issues\/65\/labels\/factory%3Aneeds-developer \n$/);
+  const ship = gate(t, 'issues', labelEvent('dev', 'factory:ship', [BUILD, NEEDS_DEVELOPER]), { events: [...APPROVED, add('dev', NEEDS_DEVELOPER)], roles: ROLES });
+  assert.equal(ship.out.mode, 'ship');
+});
+
+test('given back: the author, the starter and the developer ship, nobody else', (t) => {
+  for (const who of ['eva', 'ana', 'dev', 'max']) {
+    const { out, log } = gate(t, 'issues', labelEvent(who, 'factory:ship', [BUILD, 'factory:ship']), { events: APPROVED, roles: ROLES });
+    assert.deepEqual([out.go, out.mode, out.pr, out.shipper], ['true', 'ship', '66', who]);
+    assert.equal(log, '');
+  }
+  const other = gate(t, 'issues', labelEvent('tia', 'factory:ship', [BUILD, 'factory:ship']), { events: APPROVED, roles: ROLES });
+  assert.equal(other.out.go, 'false');
+  assert.match(other.log, /Only the issue author \(eva\), the starter \(ana\) and developers \(people with write access to this repository\) can ship it/);
+  const gone = gate(t, 'issues', labelEvent('eva', 'factory:ship', [BUILD, 'factory:ship']), { events: APPROVED, roles: { ...ROLES, eva: 'read' } });
+  assert.equal(gone.out.go, 'false');
+});
+
+test('the label factory:needs-developer: put back when someone else removes it, not for the developer', (t) => {
+  const other = gate(t, 'issues', labelEvent('eva', NEEDS_DEVELOPER, [], 'unlabeled'), { events: [...HANDED_OVER, remove('eva', NEEDS_DEVELOPER)] });
+  assert.equal(other.out.go, 'false');
+  assert.match(other.log, /POST \/issues\/65\/labels .*needs-developer[\s\S]*Only a developer can remove/);
+  const developer = gate(t, 'issues', labelEvent('dev', NEEDS_DEVELOPER, [], 'unlabeled'), { events: [...HANDED_OVER, remove('dev', NEEDS_DEVELOPER)] });
+  assert.equal(developer.out.go, 'false');
+  assert.equal(developer.log, '');
+});
+
+test('comments start something only from whose turn it is', (t) => {
+  const run = (who, events) => gate(t, 'issue_comment', commentEvent(who, [BUILD]), { events, roles: ROLES }).out;
+  for (const who of ['eva', 'ana']) assert.equal(run(who, APPROVED).mode, 'revision');
+  for (const who of ['dev', 'max', 'tia']) assert.equal(run(who, APPROVED).go, 'false');
+  // A developer who started the factory for someone else is still a developer; one who opened the issue is its author.
+  const restarted = [...HANDED_OVER, add('dev', BUILD), remove('bot', NEEDS_DEVELOPER)];
+  assert.equal(run('dev', restarted).go, 'false');
+  assert.equal(run('eva', restarted).mode, 'revision');
+  assert.equal(gate(t, 'issue_comment', commentEvent('eva', [BUILD]), { events: APPROVED, roles: { ...ROLES, eva: 'admin' } }).out.mode, 'revision');
+  // The same for the answers to questions.
+  const answer = (who) => gate(t, 'issue_comment', commentEvent(who, [BUILD, 'factory:needs-answers']), { events: APPROVED, roles: ROLES }).out;
+  assert.equal(answer('eva').mode, 'issue');
+  assert.equal(answer('dev').go, 'false');
+  const again = [...APPROVED, add('dev', NEEDS_DEVELOPER)];
+  for (const who of ['eva', 'ana']) assert.equal(run(who, again).go, 'false');
+  for (const who of ['dev', 'max']) assert.equal(run(who, again).mode, 'revision');
+});
+
+test('issue.mjs keeps the comments of the developer, and leaves out those of others', (t) => {
+  const dir = mkdtempSync(path.join(tmpdir(), 'issue-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const c = (login, body, at = '2026-01-02') => ({ user: login === 'bot' ? BOT : { login, type: 'User' }, body, created_at: at });
+  const answers = {
+    '/issues/65': { title: 'T', body: 'B', user: { login: 'eva' } },
+    '/issues/65/events': [add('dev', BUILD, '2026-01-01'), ...HANDED_OVER.map((e) => ({ ...e, created_at: '2026-01-03' }))],
+    '/issues/65/comments': [c('bot', '<!-- factory-questions -->\nOld?'), c('eva', 'E'), c('dev', 'D'), c('ana', 'A'), c('tia', 'X'), c('bot', 'S'), c('bot', '<!-- factory-questions -->\nNew?', '2026-01-04')],
+  };
+  writeFileSync(path.join(dir, 'mock.mjs'), `const a = ${JSON.stringify(answers)};
+    globalThis.fetch = async (url) => ({ ok: true, json: async () => a[url.replace('https://api.github.com/repos/o/r', '').replace(/\\?.*/, '')] });`);
+  const run = spawnSync('node', ['--import', pathToFileURL(path.join(dir, 'mock.mjs')).href, path.join(path.dirname(GATE), 'issue.mjs'), '65', path.join(dir, 'issue.md')], {
+    encoding: 'utf8', env: { ...process.env, GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 'x', DEVELOPERS: 'max,dev' },
+  });
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout.trim(), 'round=2');
+  const headings = readFileSync(path.join(dir, 'issue.md'), 'utf8').match(/^## .*/gm);
+  assert.deepEqual(headings, ['## Comment by the factory (its questions)', '## Comment by eva (the issue author)', '## Comment by dev (a developer)',
+    '## Comment by ana (who started the factory on the issue)', '## Comment by the factory (its questions)']);
+});
+
+test('GitHub accepts the descriptions of the labels (at most 100 characters)', () => {
+  assert.equal(LABELS.build.name, BUILD);
+  assert.equal(LABELS.developer.name, NEEDS_DEVELOPER);
+  for (const { description } of Object.values(LABELS)) assert.ok(description.length <= 100, description);
 });
 
 test('factory:build does not overwrite the commits of a developer', (t) => {

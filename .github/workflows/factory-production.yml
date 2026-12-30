@@ -1,4 +1,4 @@
-# Step ⑦ of the factory: production. A factory run ends with ⑦ waiting until it is shipped: the starter of the issue
+# Step ⑦ of the factory: production. A factory run ends with ⑦ waiting until it is shipped: a person of the issue
 # adds the label factory:ship (factory-issue calls this workflow with the pull request), or a maintainer merges the
 # pull request (a push to main, which starts this workflow). Either is the approval, after the review of the memento
 # and the preview. This workflow takes the image that ⑥ previewed for the pull request and deploys it to the production
@@ -27,7 +27,7 @@ on:
         type: string
         required: true
       shipper:
-        description: Who shipped it (the starter of the issue)
+        description: Who shipped it (who added factory:ship)
         type: string
         required: true
 

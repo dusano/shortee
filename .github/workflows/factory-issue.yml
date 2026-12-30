@@ -2,12 +2,14 @@
 # review; and the way to ship what the factory built.
 #
 # Who: a person with the role triage or higher (they can add labels) starts the factory on an issue with the label
-# `factory:build`, and becomes its starter. The comments that count are those of the issue author and of the starter.
+# `factory:build`, and becomes its starter. The factory reads the comments of the issue author, of the starter and of the
+# developers, the people with write access. While the issue has the label `factory:needs-developer`, only a developer can use
+# the factory on it, and only they (or the factory) can remove that label (.github/factory/turn.mjs).
 # A person who can add labels and opens an issue without `factory:build` gets a comment that says how to start it; anyone
 # else gets one that says how to get access.
-# The rules are the same for everyone, maintainers included (.github/factory/gate.mjs).
+# .github/factory/gate.mjs has the rules.
 #
-# A run starts when `factory:build` is added to an issue, or when the issue author or the starter comments on an issue
+# A run starts when `factory:build` is added to an issue, or when someone whose turn it is comments on an issue
 # that waits for answers (label `factory:needs-answers`). Claude Code reads the issue and its comments, and the memento,
 # and decides (the prompt is .github/factory/triage-prompt.md):
 #
@@ -18,7 +20,7 @@
 #   .github/factory/review-prompt.md): is it dangerous, unwanted or stupid? When it approves, the factory opens a
 #   pull request on the branch `factory/issue-<number>` and calls factory-regenerate, which regenerates the
 #   code (step ⑤), and factory-preview, which builds the image of the code and tells how to try it (step ⑥).
-#   The run then ends with step ⑦ waiting: the starter adds `factory:ship` to the issue to put it live (or a
+#   The run then ends with step ⑦ waiting: one of them adds `factory:ship` to the issue to put it live (or a
 #   maintainer merges the pull request). When Claude Code cannot make the change without a developer, the change fails
 #   the check, or the review escalates it, the factory hands the issue to a developer, as for escalate. A change that
 #   fails the check goes on a pull request, for the developer to change and approve (below).
@@ -26,10 +28,10 @@
 #   answer starts the next round. There are at most 3 rounds; in the last one the factory must decide.
 # - escalate: the request is not straightforward (architecture, security, size). The factory comments why
 #   and what a developer has to decide, and replaces `factory:build` with `factory:needs-developer`.
-#   Every hand-over assigns the issue to the developer (.github/factory/developer.mjs) and tells the person who asked
+#   Every hand-over assigns the issue to one developer (.github/factory/developer.mjs) and tells the person who asked
 #   what happens next (.github/factory/hand-over.mjs).
 #
-# A revision round starts when the issue author or the starter comments on the issue while the factory's pull request
+# A revision round starts when someone whose turn it is comments on the issue while the factory's pull request
 # is open, or on the pull request itself. Claude Code reads the new comments, with the issue and the earlier review
 # (.github/factory/pull-request.mjs), and decides (the prompt is .github/factory/revision-prompt.md):
 #
@@ -46,7 +48,7 @@
 # (MAX_REVISION_ROUNDS); after them the factory hands it to a developer. Reviews and comments on lines of the diff are
 # read with the round, but only a comment starts one. Removing `factory:build` from the issue stops the rounds.
 #
-# An approval by the developer: while an issue is with a developer (`factory:needs-developer`) and has an open pull
+# An approval by a developer: while an issue is with a developer (`factory:needs-developer`) and has an open pull
 # request of the factory, the developer changes the memento there as they like and approves the pull request (a review).
 # The factory then goes on with exactly the approved commit: it checks that only the memento changed and that it can be
 # read (the job approval, in place of ① to ③), reviews it (④), and calls the steps ⑤ and ⑥. When the review finds
@@ -54,7 +56,7 @@
 # checked against the approved commit, so what the developer approved stays allowed, and nothing else.
 # (GitHub runs a review with the workflow files of the pull request, so a change outside the memento gets no pull request.)
 #
-# Shipping: the starter adds `factory:ship` to the issue. The factory checks that the preview is of the last commit of
+# Shipping: one of them adds `factory:ship` to the issue. The factory checks that the preview is of the last commit of
 # the pull request, merges it and deploys it (the job ship, which calls factory-production).
 #
 # The jobs that run Claude Code can only read the repository: the text of an issue comes from its author. Separate
@@ -65,7 +67,7 @@ run-name: "factory: ${{ (github.event.pull_request || github.event.issue.pull_re
 
 on:
   issues:
-    types: [opened, labeled]
+    types: [opened, labeled, unlabeled]
   issue_comment:
     types: [created]
   pull_request_review:
@@ -77,7 +79,7 @@ permissions:
 env:
   MAX_ROUNDS: 3
   MAX_REVISION_ROUNDS: 5
-  # Who takes over an issue that the factory hands to a developer; not set: the first admin (.github/factory/developer.mjs).
+  # The developer whom the factory assigns an issue that it hands over, and asks for a review; not set: the first admin (.github/factory/developer.mjs).
   FACTORY_DEVELOPER: ${{ vars.FACTORY_DEVELOPER }}
 
 jobs:
@@ -127,10 +129,12 @@ jobs:
   gate:
     # factory:build or factory:ship on an issue; a comment by a person on an issue that waits for answers, or on an
     # issue the factory builds, or on an open pull request of the factory (a revision round); an approval of a pull
-    # request of the factory. gate.mjs decides.
+    # request of the factory; a person who removes factory:needs-developer from an issue. gate.mjs decides.
     if: >-
       (github.event_name == 'issues' && github.event.action == 'labeled' &&
        (github.event.label.name == 'factory:build' || github.event.label.name == 'factory:ship')) ||
+      (github.event_name == 'issues' && github.event.action == 'unlabeled' &&
+       github.event.label.name == 'factory:needs-developer' && github.event.sender.type != 'Bot') ||
       (github.event_name == 'issue_comment' && github.event.comment.user.type != 'Bot' &&
        ((!github.event.issue.pull_request && (contains(github.event.issue.labels.*.name, 'factory:needs-answers') ||
                                               contains(github.event.issue.labels.*.name, 'factory:build'))) ||
@@ -170,7 +174,8 @@ jobs:
       issue: ${{ steps.gate.outputs.issue }}
       pr: ${{ steps.gate.outputs.pr }}
       reply: ${{ steps.gate.outputs.reply }}
-      starter: ${{ steps.gate.outputs.starter }}
+      shipper: ${{ steps.gate.outputs.shipper }}
+      developers: ${{ steps.gate.outputs.developers }}
       commit: ${{ steps.gate.outputs.commit }}
       approver: ${{ steps.gate.outputs.approver }}
       reviewed: ${{ steps.gate.outputs.reviewed }}
@@ -193,6 +198,7 @@ jobs:
       PR: ${{ needs.gate.outputs.pr }}
       REPLY: ${{ needs.gate.outputs.reply }}
       MODE: ${{ needs.gate.outputs.mode }}
+      DEVELOPERS: ${{ needs.gate.outputs.developers }}
     steps:
       # A revision round works on the branch of the pull request. (The actions it uses, below, are then those of the
       # branch, as in factory-regenerate; the scripts and prompts of the factory always come from the default branch.)
@@ -358,7 +364,7 @@ jobs:
             echo
             jq -r '.questions | to_entries[] | "\(.key + 1). \(.value)"' "$d"
             echo
-            echo "Answer in a comment on this issue (for example \`1a, 2b\`, or in your own words). The issue author or a maintainer can answer; the factory goes on when the answer is posted."
+            echo "Answer in a comment on this issue (for example \`1a, 2b\`, or in your own words). The issue author can answer; the factory goes on when the answer is posted."
           } > "$RUNNER_TEMP/factory/comment.md"
           gh issue comment "$ISSUE" --body-file "$RUNNER_TEMP/factory/comment.md"
           gh issue edit "$ISSUE" --add-label "factory:needs-answers"
@@ -598,7 +604,7 @@ jobs:
     outputs:
       result: ${{ steps.check.outputs.result }}
 
-  # The developer approved the pull request (gate.mjs checked who, and that it is the last commit). In place of ① to ③:
+  # A developer approved the pull request (gate.mjs checked who, and that it is the last commit). In place of ① to ③:
   # the change stays in the memento, the memento can be read, and the input of the review is written.
   approval:
     needs: gate
@@ -618,6 +624,7 @@ jobs:
       PR: ${{ needs.gate.outputs.pr }}
       COMMIT: ${{ needs.gate.outputs.commit }}
       APPROVER: ${{ needs.gate.outputs.approver }}
+      DEVELOPERS: ${{ needs.gate.outputs.developers }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -671,7 +678,7 @@ jobs:
           cat "$out/check.txt"
           [ "$code" -le 1 ] || { echo "::error::memento-check could not run (exit $code)."; exit 1; }
           node "$t/issue.mjs" "$ISSUE" "$out/issue.md"
-          DEVELOPER="$APPROVER" node "$t/pull-request.mjs" "$PR" "$ISSUE" "$out/pr.md"
+          node "$t/pull-request.mjs" "$PR" "$ISSUE" "$out/pr.md"
           gh pr view "$PR" --json title --jq '{decision: "implement", summary: .title, decisions: []}' > "$out/decision.json"
           gh pr view "$PR" --json title --jq '{status: "done", title: .title, description: "", explanation: ""}' > "$out/memento.json"
           node "$t/status.mjs" "$ISSUE" 3 success "commit ${COMMIT:0:7} of pull request #$PR approved by $APPROVER"
@@ -1279,7 +1286,7 @@ jobs:
           fi
           gh issue comment "$REPLY" --body "$body"
 
-  # factory:ship by the starter: factory-production checks the image, merges the pull request and deploys it. (A merge
+  # factory:ship: factory-production checks the image, merges the pull request and deploys it. (A merge
   # with the workflow token starts no workflow, so production is called from here.) One deployment at a time, with the
   # merges that start factory-production by themselves.
   ship:
@@ -1295,7 +1302,7 @@ jobs:
     uses: ./.github/workflows/factory-production.yml
     with:
       pr: ${{ needs.gate.outputs.pr }}
-      shipper: ${{ needs.gate.outputs.starter }}
+      shipper: ${{ needs.gate.outputs.shipper }}
     secrets: inherit
 
   failed:
