@@ -40,7 +40,7 @@ Or, on GitHub: **Actions** → **shortee-reset** → **Run workflow** → **Run 
 A reset:
 
 1. **cancels the factory runs** that are still going, so that none of them changes anything afterwards;
-2. **restores `memento/`** on the main branch to the baseline, with a new commit. Nothing is force-pushed, so the
+2. **restores `shortee/memento/`** on the main branch to the baseline, with a new commit. Nothing is force-pushed, so the
    history of the main branch keeps each demo;
 3. **closes the factory's open pull requests** (branches `factory/…`) **and open issues** (labels `factory:build`,
    `factory:ship`, `factory:needs-answers`, `factory:needs-developer`), with a comment that says so, and deletes the branches `factory/…`;
@@ -57,5 +57,5 @@ The run's summary lists what it did.
 - Issues and pull requests that are not the factory's.
 - Closed issues and pull requests: they stay closed, as a record of each demo. GitHub cannot delete pull requests.
 - The links in production.
-- Changes outside `memento/`, such as workflows and docs.
+- Changes outside `shortee/memento/`, such as workflows and docs.
 - The images in the GitHub Container Registry. They are small, and each is named by the hash of its code.
