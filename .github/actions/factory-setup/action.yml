@@ -7,6 +7,12 @@ outputs:
   spec:
     description: The top module to regenerate (key `spec` of factory.yaml)
     value: ${{ steps.config.outputs.spec }}
+  app:
+    description: The folder of the app, which holds its memento (such as shortee)
+    value: ${{ steps.config.outputs.app }}
+  module:
+    description: The top module as a path from the folder of the app, where Claude Code runs
+    value: ${{ steps.config.outputs.module }}
 
 runs:
   using: composite
@@ -16,8 +22,12 @@ runs:
       shell: bash
       run: |
         set -euo pipefail
+        spec="$(yq -r '.spec' factory.yaml)"
+        app="$(dirname "$(dirname "$spec")")"
         {
-          echo "spec=$(yq -r '.spec' factory.yaml)"
+          echo "spec=$spec"
+          echo "app=$app"
+          echo "module=${spec#"$app"/}"
           echo "node=$(yq -r '.tools.node' factory.yaml)"
           echo "pnpm=$(yq -r '.tools.pnpm' factory.yaml)"
           echo "rs-toolkit=$(yq -r '.tools["rs-toolkit"]' factory.yaml)"
@@ -31,9 +41,10 @@ runs:
       with:
         node-version: ${{ steps.config.outputs.node }}
 
-    # Installs the skills into .claude/ of the checkout (it is in .gitignore) and plain-parser (with uv).
+    # Installs the skills into .claude/ of the folder of the app (it is in .gitignore) and plain-parser (with uv).
     - name: Install rs-toolkit
       shell: bash
+      working-directory: ${{ steps.config.outputs.app }}
       env:
         VERSION: ${{ steps.config.outputs.rs-toolkit }}
       run: |
