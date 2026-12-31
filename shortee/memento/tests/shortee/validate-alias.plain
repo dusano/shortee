@@ -1,0 +1,41 @@
+---
+module: shortee
+func_id: validate-alias
+---
+
+***conformance tests***
+
+# alias-bad-format
+Submitting :ShortenForm: with URL `https://example.com/format` and each of the aliases `my website`, `my_website`, `my/website`, `café` and 51 times `a` shows `Alias does not have a valid format` under the alias field.
+- The alias textbox has `aria-invalid="true"` and still holds the submitted alias.
+- The URL textbox still holds `https://example.com/format`, without `aria-invalid="true"`.
+- `Your new URL has been created successfully!` is not shown.
+
+# alias-taken
+After creating a short URL for `https://example.com/first-owner` with alias `taken-alias`, submitting `https://example.com/second-owner` with alias `taken-alias` shows `Alias is already taken` under the alias field.
+- The alias textbox has `aria-invalid="true"` and still holds `taken-alias`.
+- The URL textbox still holds `https://example.com/second-owner`.
+- `Your new URL has been created successfully!` is not shown.
+- `GET /taken-alias` returns HTTP 308 with `Location` `https://example.com/first-owner`.
+
+# alias-taken-by-same-url
+After creating a short URL for `https://example.com/same` with alias `same-url-alias`, submitting the same URL and alias again shows `Alias is already taken`.
+
+# generated-alias-taken
+After creating a short URL with an empty alias, submitting `https://example.com/other` with the last path segment of its `New URL` link's href as alias shows `Alias is already taken`.
+
+# both-fields-invalid
+Submitting :ShortenForm: with URL `not a url` and alias `bad alias` shows both `URL does not have a valid format` and `Alias does not have a valid format`.
+- Both textboxes have `aria-invalid="true"` and still hold the submitted values.
+
+# own-host-and-bad-alias
+Submitting :ShortenForm: with URL :BaseUrl: followed by `/abc` and alias `bad alias` shows both `Invalid host` and `Alias does not have a valid format`.
+
+# rejected-alias-stays-free
+After submitting URL `not a url` with alias `still-free`, `GET /still-free` returns HTTP 404, and submitting `https://example.com/free` with alias `still-free` shows `Your new URL has been created successfully!`.
+
+# same-alias-at-once
+Of two submissions sent at the same time with alias `race-alias` and the URLs `https://example.com/race-1` and `https://example.com/race-2`, one shows `Your new URL has been created successfully!` and the other `Alias is already taken`.
+- `GET /race-alias` returns HTTP 308 with the URL of the successful submission as `Location`.
+
+***acceptance tests***
