@@ -1,7 +1,7 @@
 # shortee
 
 Shortee is a URL shortener demo app, built by a **regenerative software factory**. Its source of truth is not code
-but the **memento**: the `***plain` specs in [`memento/`](memento). Code is never written or committed by hand. On
+but the **memento**: the `***plain` specs in [`shortee/memento/`](shortee/memento). Code is never written or committed by hand. On
 each change, the factory changes the memento, then regenerates the code from it, tests the code, and builds an image
 of it.
 
@@ -227,7 +227,7 @@ Give people access through a team with the role Triage (see [Giving people acces
 ## Reset after a demo
 
 [`shortee-reset`](.github/workflows/shortee-reset.yml) brings the repository back to a saved baseline: it restores
-`memento/`, closes the factory's issues and pull requests, deletes their branches, removes the previews, and deploys
+`shortee/memento/`, closes the factory's issues and pull requests, deletes their branches, removes the previews, and deploys
 the baseline's image to production. See
 [docs/shortee-reset.md](docs/shortee-reset.md).
 
@@ -248,6 +248,7 @@ production, every time (about 10 minutes). Try the app afterwards; if something 
 - **What Triage users can do:** start, steer and ship through the factory; nothing else (no push, no merge from
   GitHub, no workflows, no secrets).
 - **What Claude Code can do:** the jobs that run Claude Code have no GitHub token and can only read the repository.
+  While it runs, only the folder of the app (`shortee/`) is there, not the rest of the repository.
   The API key is kept out of the commands it runs, which run in a sandbox. Separate jobs check what it wrote (a valid
   decision, a memento change that passes the check) before writing it to the issue or the repository.
 - **What runs the code:** the jobs that hold the preview host's key run none of the regenerated code; the app runs only
@@ -259,12 +260,12 @@ production, every time (about 10 minutes). Try the app afterwards; if something 
 
 | Path | What it is |
 |---|---|
-| [`memento/shortee.plain`](memento/shortee.plain) | The top module: the functions of the app. |
-| [`memento/app-shell.plain`](memento/app-shell.plain) | The page layout. |
-| [`memento/template/shortee-stack.plain`](memento/template/shortee-stack.plain) | The tech stack: Express 5, TypeScript, Node.js 22, pnpm, Tailwind CSS, Vitest. |
-| [`memento/tests`](memento/tests) | The test scenarios of each functionality. |
-| [`memento/test_scripts`](memento/test_scripts) | The scripts that run the unit and conformance tests. |
-| [`memento/config.yaml`](memento/config.yaml) | The config of the regeneration; the code goes to `src/`, which is not committed. |
+| [`shortee/memento/shortee.plain`](shortee/memento/shortee.plain) | The top module: the functions of the app. |
+| [`shortee/memento/app-shell.plain`](shortee/memento/app-shell.plain) | The page layout. |
+| [`shortee/memento/template/shortee-stack.plain`](shortee/memento/template/shortee-stack.plain) | The tech stack: Express 5, TypeScript, Node.js 22, pnpm, Tailwind CSS, Vitest. |
+| [`shortee/memento/tests`](shortee/memento/tests) | The test scenarios of each functionality. |
+| [`shortee/memento/test_scripts`](shortee/memento/test_scripts) | The scripts that run the unit and conformance tests. |
+| [`shortee/memento/config.yaml`](shortee/memento/config.yaml) | The config of the regeneration; the code goes to `shortee/src/`, which is not committed. |
 | [`.github/workflows`](.github/workflows) | The factory (`factory-*.yml`, with `factory-cache`, which keeps the cache of the sandbox tools) and `shortee-reset`. |
 | [`.github/factory`](.github/factory) | The prompts of Claude Code and the scripts of the factory. |
 | [`.github/actions`](.github/actions) | Claude Code without a GitHub token and the sandbox of its commands, the setup of the tools, the Daytona preview host and the Railway production host. |
@@ -274,10 +275,10 @@ production, every time (about 10 minutes). Try the app afterwards; if something 
 ## Work on the memento locally
 
 Open the repository in Claude Code with rs-toolkit installed (`npx @plainlang/rs-toolkit install`). The skills
-change the memento (`add-feature`) and regenerate the code into `src/` (`regenerate`). Then run it:
+change the memento (`add-feature`) and regenerate the code into `shortee/src/` (`regenerate`). Then run it:
 
 ```sh
-cd src && pnpm install && pnpm build && PORT=3000 APP_BASE_URL=http://localhost:3000 node dist/server.js
+cd shortee/src && pnpm install && pnpm build && PORT=3000 APP_BASE_URL=http://localhost:3000 node dist/server.js
 ```
 
-Or take the tested code of a run: download its artifact `code-<commit>` into `src/`.
+Or take the tested code of a run: download its artifact `code-<commit>` into `shortee/src/`.

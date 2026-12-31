@@ -111,15 +111,25 @@ jobs:
           echo "Image $image@$digest ($platforms), regenerated from the memento at ${revision:-?}."
           [ "$revision" = "$HEAD" ] \
             || fail "the preview of pull request #$PR is of \`${revision:0:7}\`, not of its last commit \`${HEAD:0:7}\`: wait until the preview of the last revision is ready"
-          memento() { gh api "repos/$GH_REPO/contents/?ref=$1" --jq '.[] | select(.path == "memento") | .sha'; }
+          # The content of the memento at a commit, as the hash of its folder: the one of the top module that factory.yaml
+          # names there. No hash is an error, so that two missing ones are never taken for the same.
+          memento() {
+            local dir
+            dir="$(dirname "$(gh api -H 'Accept: application/vnd.github.raw' "repos/$GH_REPO/contents/factory.yaml?ref=$1" | yq -r .spec)")"
+            gh api "repos/$GH_REPO/git/trees/$1?recursive=1" --jq ".tree[] | select(.path == \"$dir\") | .sha" | grep .
+          }
           if [ -n "$COMMIT" ]; then
-            [ "$(memento "$COMMIT")" = "$(memento "$HEAD")" ] \
+            main_memento="$(memento "$COMMIT")"
+            head_memento="$(memento "$HEAD")"
+            [ "$main_memento" = "$head_memento" ] \
               || fail "the memento on main at \`${COMMIT:0:7}\` is not the one the image of pull request #$PR was regenerated from"
           else
             # Not merged yet: the merge keeps the memento of the pull request only if main's memento has not changed
             # since the pull request started from it.
             from="$(gh api "repos/$GH_REPO/compare/$BASE...$HEAD" --jq .merge_base_commit.sha)"
-            [ "$(memento "$BASE")" = "$(memento "$from")" ] \
+            base_memento="$(memento "$BASE")"
+            from_memento="$(memento "$from")"
+            [ "$base_memento" = "$from_memento" ] \
               || fail "the memento on $BASE changed after pull request #$PR started; a developer has to bring the pull request up to date"
           fi
           {

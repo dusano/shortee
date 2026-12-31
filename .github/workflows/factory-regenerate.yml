@@ -2,9 +2,9 @@
 #
 # Claude Code regenerates the code of the top module of factory.yaml with the rs-toolkit regeneration engine
 # (the `regenerate` skill; the prompt is .github/factory/regeneration-prompt.md). The factory does not take its word for the result: it checks that no tracked file
-# changed, and runs the unit tests and the conformance tests itself, with the scripts of memento/test_scripts.
+# changed, and runs the unit tests and the conformance tests itself, with the scripts of its memento (test_scripts/).
 #
-# The regenerated code is not committed (src/ is in .gitignore). It is kept as the artifact
+# The regenerated code is not committed (src/ of the app is in .gitignore). It is kept as the artifact
 # `code-<commit>` of the run, named after the commit of the memento, and the record of the regeneration (its
 # plan, the checked requirements and the conformance tests) as the artifact `regeneration-<commit>`. Later steps
 # find the code by that name, so what is deployed is the code that was tested here. They take it only from a
@@ -99,10 +99,12 @@ jobs:
 
       - name: Remember the commit and keep the test scripts
         id: commit
+        env:
+          APP: ${{ steps.setup.outputs.app }}
         run: |
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           mkdir -p "$RUNNER_TEMP/test_scripts"
-          cp memento/test_scripts/*.sh "$RUNNER_TEMP/test_scripts/"
+          cp "$APP"/memento/test_scripts/*.sh "$RUNNER_TEMP/test_scripts/"
           cp .github/factory/regeneration-summary.mjs "$RUNNER_TEMP/"
 
       # The prompt comes from the commit of the run, as the workflow does, not from the branch that is regenerated.
@@ -115,7 +117,7 @@ jobs:
 
       - name: Write the prompt
         env:
-          SPEC: ${{ steps.setup.outputs.spec }}
+          SPEC: ${{ steps.setup.outputs.module }}
         run: |
           set -euo pipefail
           mkdir -p "$RUNNER_TEMP/factory"
@@ -130,12 +132,13 @@ jobs:
         with:
           files: |
             ${{ runner.temp }}/claude-progress.json
-            ${{ github.workspace }}/memento/.rs-toolkit/regeneration-plan.md
+            ${{ github.workspace }}/${{ steps.setup.outputs.app }}/memento/.rs-toolkit/regeneration-plan.md
 
       - name: Regenerate with Claude Code
         id: claude
         uses: ./.github/actions/claude
         with:
+          folder: ${{ steps.setup.outputs.app }}
           bedrock-api-key: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
           aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -150,22 +153,26 @@ jobs:
       # The factory does not take the agent's word for it: it checks the repository and runs the tests itself. When a
       # check fails, the last message of Claude Code (in the step above) usually says why.
       - name: Check the repository
+        env:
+          APP: ${{ steps.setup.outputs.app }}
         run: |
           set -euo pipefail
           changed="$(git status --porcelain --untracked-files=no)"
           [ -z "$changed" ] || { echo "::error::The regeneration changed files that git tracks:"; echo "$changed"; exit 1; }
-          [ -f src/package.json ] || { echo "::error::The regeneration left no src/package.json."; exit 1; }
-          [ -d memento/plain_module/tests ] || { echo "::error::The regeneration wrote no conformance tests."; exit 1; }
+          [ -f "$APP/src/package.json" ] || { echo "::error::The regeneration left no $APP/src/package.json."; exit 1; }
+          [ -d "$APP/memento/plain_module/tests" ] || { echo "::error::The regeneration wrote no conformance tests."; exit 1; }
 
       # The tests do not need what an install or a build leaves in src/ (they copy the code to folders of their own).
       - name: Clean the code
-        run: rm -rf src/node_modules src/dist
+        env:
+          APP: ${{ steps.setup.outputs.app }}
+        run: rm -rf "$APP/src/node_modules" "$APP/src/dist"
 
       # The code as the tests get it. It is checked again before the upload: a process that Claude Code left behind
       # could change it in between. (The command is in this file, which Claude Code cannot change.)
       - name: Freeze the code
         id: freeze
-        working-directory: src
+        working-directory: ${{ steps.setup.outputs.app }}/src
         run: |
           set -euo pipefail
           hash="$(find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum | sha256sum | cut -d" " -f1)"
@@ -174,19 +181,23 @@ jobs:
 
       - name: Unit tests
         id: unit
+        env:
+          APP: ${{ steps.setup.outputs.app }}
         run: |
           set -uo pipefail
-          bash "$RUNNER_TEMP/test_scripts/run_unittests_node.sh" src 2>&1 | tee "$RUNNER_TEMP/unit.log"
+          bash "$RUNNER_TEMP/test_scripts/run_unittests_node.sh" "$APP/src" 2>&1 | tee "$RUNNER_TEMP/unit.log"
           code="${PIPESTATUS[0]}"
           echo "passed=$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/unit.log" | grep -oE 'Tests +[0-9]+ passed' | tail -n 1 | grep -oE '[0-9]+')" >> "$GITHUB_OUTPUT"
           exit "$code"
 
       - name: Conformance tests
         id: conformance
+        env:
+          APP: ${{ steps.setup.outputs.app }}
         run: |
           set -uo pipefail
-          bash "$RUNNER_TEMP/test_scripts/prepare_environment_node.sh" src || exit 1
-          bash "$RUNNER_TEMP/test_scripts/run_conformance_tests_node.sh" src memento/plain_module/tests 2>&1 | tee "$RUNNER_TEMP/conformance.log"
+          bash "$RUNNER_TEMP/test_scripts/prepare_environment_node.sh" "$APP/src" || exit 1
+          bash "$RUNNER_TEMP/test_scripts/run_conformance_tests_node.sh" "$APP/src" "$APP/memento/plain_module/tests" 2>&1 | tee "$RUNNER_TEMP/conformance.log"
           code="${PIPESTATUS[0]}"
           echo "passed=$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/conformance.log" | grep -oE 'Tests +[0-9]+ passed' | tail -n 1 | grep -oE '[0-9]+')" >> "$GITHUB_OUTPUT"
           exit "$code"
@@ -198,13 +209,14 @@ jobs:
         env:
           SPEC: ${{ steps.setup.outputs.spec }}
           EXECUTION: ${{ steps.claude.outputs.execution_file }}
+          APP: ${{ steps.setup.outputs.app }}
         run: |
-          summary="$(node "$RUNNER_TEMP/regeneration-summary.mjs" "$SPEC" memento/.rs-toolkit/regeneration-plan.md "$EXECUTION")"
+          summary="$(node "$RUNNER_TEMP/regeneration-summary.mjs" "$SPEC" "$APP/memento/.rs-toolkit/regeneration-plan.md" "$EXECUTION")"
           echo "$summary"
           echo "json=$summary" >> "$GITHUB_OUTPUT"
 
       - name: Check that the code is the tested code
-        working-directory: src
+        working-directory: ${{ steps.setup.outputs.app }}/src
         env:
           FROZEN: ${{ steps.freeze.outputs.hash }}
         run: |
@@ -217,7 +229,7 @@ jobs:
         id: code
         with:
           name: code-${{ steps.commit.outputs.sha }}
-          path: src
+          path: ${{ steps.setup.outputs.app }}/src
           include-hidden-files: true
           if-no-files-found: error
 
@@ -228,8 +240,8 @@ jobs:
           name: regeneration-${{ steps.commit.outputs.sha }}
           include-hidden-files: true
           path: |
-            memento/.rs-toolkit
-            memento/plain_module/tests
+            ${{ steps.setup.outputs.app }}/memento/.rs-toolkit
+            ${{ steps.setup.outputs.app }}/memento/plain_module/tests
           if-no-files-found: ignore
     outputs:
       commit: ${{ steps.commit.outputs.sha }}

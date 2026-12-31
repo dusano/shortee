@@ -7,7 +7,7 @@
 # of the baseline's code, which production runs once the baseline is marked: if production does not run the code of
 # the memento on main yet, marking the baseline regenerates it (steps ⑤ and ⑥ of the factory) and deploys it. A reset:
 #   1. cancels the factory runs that are still going, so that none of them changes anything afterwards;
-#   2. restores memento/ on the main branch to the baseline, with a new commit (no force push: the history keeps the
+#   2. restores the memento on the main branch to the baseline, with a new commit (no force push: the history keeps the
 #      demo);
 #   3. closes the open pull requests of the factory (branches factory/…) and the open issues with a factory label,
 #      with a comment, and deletes the branches factory/…;
@@ -221,15 +221,19 @@ jobs:
           set -euo pipefail
           baseline="$(git rev-parse --short "refs/tags/$TAG^{commit}")"
           echo "baseline=$baseline" >> "$GITHUB_OUTPUT"
-          git rm -r -q --ignore-unmatch memento
-          git checkout "refs/tags/$TAG" -- memento
+          # The folder of the memento, now and at the baseline (it may have moved since): the one of the top module that
+          # factory.yaml names there.
+          dir="$(dirname "$(yq -r .spec factory.yaml)")"
+          from="$(dirname "$(git show "refs/tags/$TAG:factory.yaml" | yq -r .spec)")"
+          git rm -r -q --ignore-unmatch "$dir"
+          git read-tree --prefix="$dir/" -u "refs/tags/$TAG:$from"
           if git diff --cached --quiet; then
             echo "The memento is already the baseline ($baseline)."
             echo "changed=" >> "$GITHUB_OUTPUT"
           else
             git diff --cached --stat
             git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-              commit -q -m "Reset Shortee to the baseline $baseline" -m "Restores memento/ as it was at the tag $TAG (shortee-reset)."
+              commit -q -m "Reset Shortee to the baseline $baseline" -m "Restores $dir/ as it was at the tag $TAG (shortee-reset)."
             git push origin "HEAD:$MAIN"
             echo "changed=$(git rev-parse --short HEAD)" >> "$GITHUB_OUTPUT"
           fi
