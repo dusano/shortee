@@ -1,0 +1,29 @@
+---
+module: router
+func_id: admin-login
+---
+
+***conformance tests***
+
+# login-goes-to-google
+`GET /admin/login` returns HTTP 302 to Google with the client ID, `response_type=code`, the scope `openid email`, the return address `/admin/login` on `PUBLIC_URL`, `prompt=select_account` and a `state` that is also in the cookie `admin_state`.
+
+# login-sets-session
+When Google returns with the code `code-1` and the right `state`, Google gets that code with the client ID, the client secret and the same return address; the response is HTTP 302 to `/admin` and sets `admin_session`.
+
+# cookies-are-protected
+The cookies `admin_state` and `admin_session` have `HttpOnly`, `Secure`, `SameSite=Lax` and `Path=/admin`.
+
+***acceptance tests***
+
+# wrong-state
+A return with the code `code-1` and another `state` than the cookie gets HTTP 400 with `Login failed.` and no `admin_session`, and Google gets no request. The same with no cookie.
+
+# google-refuses
+A return with `error=access_denied` gets HTTP 400 with `Login failed.` and no `admin_session`. The same when Google answers the code with HTTP 400, and when nothing answers at the address of Google.
+
+# bad-id-token
+A login gets HTTP 400 with `Login failed.` and no `admin_session` when the email is not verified, when the ID token is for another client ID, when it is from another issuer, and when it has expired.
+
+# not-set-up
+Without `ADMIN_EMAILS`, or with the `SESSION_KEY` `short`, `GET /admin` and `GET /admin/login` get HTTP 503 with `The admin page is not set up.`, and `GET /` still returns the response of :Shortee:.

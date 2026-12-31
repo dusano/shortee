@@ -106,6 +106,23 @@ app. It is a second service in the same project, and the same token deploys it.
 4. **Deploy the router:** run the workflow `router-production` on the branch `main`. Its image must be public, like the
    app's. After that, each merge that changes `router/memento/` deploys it.
 
+### The admin page
+
+`/admin` on the public address is for the admins of the router, who log in with Google. Without these settings it
+answers that it is not set up, and everything else works.
+
+1. In the [Google Cloud console](https://console.cloud.google.com/), create a project, set up its OAuth consent screen
+   (audience **External**, with the admins as test users), and create an OAuth client of the type **Web application**
+   with the authorized redirect URI `https://<public address>/admin/login`.
+2. Add these variables to the router's service in Railway, and deploy them:
+
+   | Variable | Value |
+   |---|---|
+   | `PUBLIC_URL` | the public address, for example `https://shortee.me` |
+   | `ADMIN_EMAILS` | the emails of the admins, separated by commas |
+   | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | of the OAuth client |
+   | `SESSION_KEY` | a random key, for example from `openssl rand -hex 32`; a new one logs everyone out |
+
 ## Security
 
 - The token is given only to the job that talks to Railway. That job runs none of the regenerated code.

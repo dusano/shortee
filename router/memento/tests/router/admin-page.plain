@@ -1,0 +1,32 @@
+---
+module: router
+func_id: admin-page
+---
+
+***conformance tests***
+
+# admin-sees-page
+With `ADMIN_EMAILS` `ana@example.com, Bob@Example.com`, after a login as `bob@example.com`, `GET /admin` returns HTTP 200 with `You are logged in as admin.`, `bob@example.com` and a button `Log out`.
+
+# not-logged-in
+`GET /admin` without a cookie returns HTTP 302 to `/admin/login`.
+
+# other-account
+After a login as `eve@example.com`, who is not in `ADMIN_EMAILS`, `GET /admin` returns HTTP 403 with `You are not an admin.` and `eve@example.com`, without `You are logged in as admin.`
+
+# log-out
+`POST /admin/logout` returns `You are logged out.` with a link to `/admin/login`, and removes the cookie `admin_session`.
+
+***acceptance tests***
+
+# changed-session
+An `admin_session` with one changed character gets HTTP 302 to `/admin/login`. The same for one signed with another `SESSION_KEY`.
+
+# admin-removed
+After :Router: starts again without `bob@example.com` in `ADMIN_EMAILS`, the `admin_session` of that account gets HTTP 403.
+
+# unknown-admin-path
+`GET /admin/other` and `POST /admin` return HTTP 404 with `Page not found.`
+
+# protective-headers
+`GET /admin` has `Cache-Control: no-store` and a `Content-Security-Policy` with `default-src 'none'` and `frame-ancestors 'none'`.
