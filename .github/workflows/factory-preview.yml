@@ -165,7 +165,7 @@ jobs:
 
   # Pushes the image of each platform and joins them into one tag: it runs none of the code. A new package of the
   # GitHub Container Registry can refuse the first push for a moment (it is linked to the repository as it is created),
-  # so each push is tried again.
+  # so each push is tried again, and so is reading the image back.
   push:
     needs: [start, build]
     runs-on: ubuntu-latest
@@ -207,7 +207,10 @@ jobs:
           tags=(--tag "$image:code-$HASH")
           [ -z "$PR" ] || tags+=(--tag "$image:pr-$PR")
           retry docker buildx imagetools create "${tags[@]}" "${sources[@]}"
-          digest="sha256:$(docker buildx imagetools inspect --raw "$image:code-$HASH" | sha256sum | cut -d' ' -f1)"
+          # The registry can answer "not found" for a moment after a push. (retry prints to the output, so a file has the manifest.)
+          manifest() { docker buildx imagetools inspect --raw "$image:code-$HASH" > "$RUNNER_TEMP/manifest.json"; }
+          retry manifest
+          digest="sha256:$(sha256sum "$RUNNER_TEMP/manifest.json" | cut -d' ' -f1)"
           docker buildx imagetools inspect "$image:code-$HASH" | grep -E 'Platform:' || true
           skopeo logout ghcr.io || true
           docker logout ghcr.io
