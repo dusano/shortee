@@ -173,7 +173,8 @@ runs:
         status=0
         (
           cd "$copy" || exit 1
-          printf '%s' "$PROMPT" | claude "${args[@]}" | node "$GITHUB_ACTION_PATH/progress.mjs" "$out" ${PROGRESS_FILE:+"$PROGRESS_FILE"}
+          # Claude Code protects the folder in GITHUB_WORKSPACE too, and leaves an empty .gitmodules there: that is the copy.
+          printf '%s' "$PROMPT" | GITHUB_WORKSPACE="$copy" claude "${args[@]}" | node "$GITHUB_ACTION_PATH/progress.mjs" "$out" ${PROGRESS_FILE:+"$PROGRESS_FILE"}
         ) || status=$?
         # Also when the session failed: the report of a failed regeneration reads its plan.
         # shellcheck disable=SC2086 # The outputs are separated by spaces.
