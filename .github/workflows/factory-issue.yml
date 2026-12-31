@@ -56,6 +56,9 @@
 # checked against the approved commit, so what the developer approved stays allowed, and nothing else.
 # (GitHub runs a review with the workflow files of the pull request, so a change outside the memento gets no pull request.)
 #
+# Closing: when an issue is closed, the factory closes its open pull request without merging it, and stops the run that
+# works on it (the jobs closed and stop). An issue with the label `factory:ship` is left to the ship.
+#
 # Shipping: one of them adds `factory:ship` to the issue. The factory checks that the preview is of the last commit of
 # the pull request, merges it and deploys it (the job ship, which calls factory-production).
 #
@@ -67,7 +70,7 @@ run-name: "factory: ${{ (github.event.pull_request || github.event.issue.pull_re
 
 on:
   issues:
-    types: [opened, labeled, unlabeled]
+    types: [opened, labeled, unlabeled, closed]
   issue_comment:
     types: [created]
   pull_request_review:
@@ -129,6 +132,45 @@ jobs:
           EOF
               ;;
           esac
+
+  # An issue is closed: its open pull request is closed too (.github/factory/close-pull.mjs).
+  closed:
+    if: github.event_name == 'issues' && github.event.action == 'closed'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/factory
+          persist-credentials: false
+      - name: Close the pull request of the factory
+        id: close
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ github.event.issue.number }}
+        run: node .github/factory/close-pull.mjs "$ISSUE"
+    outputs:
+      closed: ${{ steps.close.outputs.closed }}
+      groups: ${{ steps.close.outputs.groups }}
+
+  # Stops what still works on the closed issue: a job that enters a concurrency group cancels the one that runs in it.
+  stop:
+    needs: closed
+    if: needs.closed.outputs.closed == 'true'
+    runs-on: ubuntu-latest
+    permissions: {}
+    strategy:
+      fail-fast: false
+      matrix:
+        group: ${{ fromJSON(needs.closed.outputs.groups) }}
+    concurrency:
+      group: ${{ matrix.group }}
+      cancel-in-progress: true
+    steps:
+      - run: echo "The issue is closed. Nothing runs in this concurrency group any more."
 
   gate:
     # factory:build or factory:ship on an issue; a comment by a person on an issue that waits for answers, or on an
@@ -919,15 +961,20 @@ jobs:
           fi
           echo "number=$number" >> "$GITHUB_OUTPUT"
           node "$t/draft-review.mjs" "$number" "$(git rev-parse HEAD)" "$f"
+
+      - name: Close the pull request if the issue was closed in the meantime
+        id: close
+        run: node "$RUNNER_TEMP/tools/close-pull.mjs" "$ISSUE"
     outputs:
       number: ${{ steps.draft.outputs.number }}
+      closed: ${{ steps.close.outputs.closed }}
 
   # Claude Code stopped (status escalate), its change failed the memento check, or the memento review escalated it:
   # a developer has to decide. (After an approval, when the review escalates what the developer approved: once more.)
   hand-over:
     needs: [gate, memento, memento-check, memento-review, draft-pull-request, approval]
     if: >-
-      !cancelled() &&
+      !cancelled() && needs.draft-pull-request.outputs.closed != 'true' &&
       (needs.memento.outputs.status == 'escalate' || needs.memento-check.outputs.result == 'fail' ||
        needs.memento-review.outputs.verdict == 'escalate')
     runs-on: ubuntu-latest
@@ -1159,8 +1206,13 @@ jobs:
           gh issue comment "$REPLY" --body-file "$f/comment.md"
           notes="$(jq '.notes | length' "$f/review.json")"
           node "$t/status.mjs" "$ISSUE" 4 success "approved with ${notes} note(s); revision ${REVISION} of pull request #${PR}"
+
+      - name: Close the pull request if the issue was closed in the meantime
+        id: close
+        run: node "$RUNNER_TEMP/tools/close-pull.mjs" "$ISSUE"
     outputs:
       number: ${{ steps.pr.outputs.number || needs.gate.outputs.pr }}
+      closed: ${{ steps.close.outputs.closed }}
       commit: ${{ steps.revision.outputs.commit }}
 
   # The developer approved the pull request, and the review found nothing (or the developer overruled it): the issue goes
@@ -1230,7 +1282,7 @@ jobs:
   # it regenerates the approved commit, whatever the branch has by now.
   regenerate:
     needs: [gate, pull-request, approved]
-    if: "!cancelled() && (needs.pull-request.result == 'success' || needs.approved.result == 'success')"
+    if: "!cancelled() && ((needs.pull-request.result == 'success' && needs.pull-request.outputs.closed != 'true') || needs.approved.result == 'success')"
     permissions:
       contents: read
       pull-requests: write
@@ -1265,7 +1317,7 @@ jobs:
   # A revision: the reviewer hears on the pull request when it is ready to try (or what went wrong).
   revision-ready:
     needs: [gate, triage, pull-request, regenerate, preview]
-    if: always() && needs.gate.outputs.mode == 'revision' && needs.pull-request.result == 'success'
+    if: always() && needs.gate.outputs.mode == 'revision' && needs.pull-request.result == 'success' && needs.pull-request.outputs.closed != 'true'
     runs-on: ubuntu-latest
     permissions:
       pull-requests: write
@@ -1286,7 +1338,10 @@ jobs:
           set -euo pipefail
           what="Revision ${REVISION} (\`${COMMIT:0:7}\`)"
           if [ "$REGENERATE" = cancelled ] || [ "$PREVIEW" = cancelled ]; then
-            echo "Cancelled by a newer run: no comment."
+            echo "Cancelled by a newer run, or because the issue was closed: no comment."
+            exit 0
+          elif [ "$(gh pr view "$PR" --json state --jq .state)" = CLOSED ]; then
+            echo "Pull request #$PR is closed: no comment."
             exit 0
           elif [ "$REGENERATE" != success ]; then
             body="🔴 ${what} could not be regenerated. See [the run](${RUN_URL})."

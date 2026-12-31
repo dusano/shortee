@@ -283,7 +283,7 @@ jobs:
             success)
               note="code of ${SHA:0:7}: ${UNIT:-?} unit tests and ${CONFORMANCE:-?} conformance tests pass"
               node .github/factory/status.mjs "${details[@]}" "$STATUS" 5 success "$note" ;;
-            cancelled) node .github/factory/status.mjs "$STATUS" 5 skipped "cancelled by a newer run" ;;
+            cancelled) node .github/factory/status.mjs "$STATUS" 5 skipped "cancelled by a newer run, or because the issue was closed" ;;
             *) node .github/factory/status.mjs "${details[@]}" "$STATUS" 5 failure "see the run" ;;
           esac
       - name: Show the regeneration in the pull request
