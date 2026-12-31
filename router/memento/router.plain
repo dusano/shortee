@@ -1,0 +1,40 @@
+---
+description: Router - passes every request to Shortee.
+---
+
+***definitions***
+
+- :Shortee: is the web application behind :Router:, at the origin in the environment variable `SHORTEE_URL`, e.g. `http://localhost:3000`.
+
+- :Router: is an HTTP server on the port in the environment variable `PORT`.
+
+***implementation reqs***
+
+- :Implementation: is in TypeScript (strict mode), run on Node.js 22, managed with pnpm, and has no runtime dependencies.
+
+- Source code lives under `src/`; `pnpm build` compiles it with `tsc` to `dist/`, and `node dist/server.js` starts :Router:.
+
+- :Router: uses `node:http` on both sides and streams the bodies.
+
+- The path goes to :Shortee: exactly as received; it is never parsed as a URL.
+
+- :UnitTests: use Vitest and sit next to the code they test as `*.test.ts`.
+
+- :UnitTests: are executed via the run script [test_scripts/run_unittests_node.sh](test_scripts/run_unittests_node.sh).
+
+***test reqs***
+
+- :ConformanceTests: are `*.test.ts` files run with Vitest. Each starts :Router: with `node dist/server.js` in the working directory of the test run, on a free port, and stops it at the end.
+
+- :ConformanceTests: use a local HTTP server of their own as :Shortee:, and must not access the internet.
+
+- :ConformanceTests: are executed via the run script [test_scripts/run_conformance_tests_node.sh](test_scripts/run_conformance_tests_node.sh).
+
+***functional specs***
+
+# pass-requests
+:Router: passes every request to :Shortee: and answers with the response of :Shortee:.
+- The method, the path with its query, the headers and the body of the request stay the same, except that `Host` is the host of `SHORTEE_URL`.
+- The status, the headers and the body of the response stay the same; a redirect is passed on, not followed.
+- Headers about a single connection, such as `Connection` and those it names, are not passed on in either direction; `Content-Length` always is, even when `Connection` names it.
+- When :Shortee: cannot be reached, the response is HTTP 502 with the text `Shortee is not available.`
