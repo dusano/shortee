@@ -20,6 +20,9 @@ When :Shortee: answers HTTP 308 with `Location` `https://example.com/page?x=1`, 
 # passes-compressed-response
 When :Shortee: answers with a gzip body and `Content-Encoding: gzip`, the response of :Router: has the same header and the same bytes.
 
+# admin-paths-stay-in-router
+`GET /admin` and `GET /admin/other` do not reach :Shortee:; `GET /administrator` does.
+
 ***acceptance tests***
 
 # shortee-not-available

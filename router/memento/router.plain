@@ -1,5 +1,5 @@
 ---
-description: Router - passes every request to Shortee.
+description: Router - passes requests to Shortee, and has an admin page.
 ---
 
 ***definitions***
@@ -7,6 +7,14 @@ description: Router - passes every request to Shortee.
 - :Shortee: is the web application behind :Router:, at the origin in the environment variable `SHORTEE_URL`, e.g. `http://localhost:3000`.
 
 - :Router: is an HTTP server on the port in the environment variable `PORT`.
+
+- :AdminSettings: are the environment variables of the admin page:
+  - `PUBLIC_URL`: the public origin of :Router:, e.g. `https://shortee.me`
+  - `ADMIN_EMAILS`: the emails of the admins, separated by commas
+  - `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`: the OAuth client of :Router: at Google
+  - `SESSION_KEY`: the key that signs :AdminSession:, at least 32 characters
+
+- :AdminSession: is the cookie `admin_session`. It holds the email of whoever logged in, is signed with HMAC-SHA256, and is valid for 8 hours.
 
 ***implementation reqs***
 
@@ -18,6 +26,14 @@ description: Router - passes every request to Shortee.
 
 - The path goes to :Shortee: exactly as received; it is never parsed as a URL.
 
+- The Google login is the OpenID Connect authorization code flow, at `https://accounts.google.com/o/oauth2/v2/auth` and `https://oauth2.googleapis.com/token`. The environment variables `GOOGLE_AUTH_URL` and `GOOGLE_TOKEN_URL` replace these addresses in tests.
+
+- The ID token comes directly from Google over TLS, so its signature is not checked; its `iss`, `aud` and `exp` are.
+
+- The signature of :AdminSession: is compared in constant time. The email is escaped in HTML.
+
+- Secrets, codes and tokens are never logged.
+
 - :UnitTests: use Vitest and sit next to the code they test as `*.test.ts`.
 
 - :UnitTests: are executed via the run script [test_scripts/run_unittests_node.sh](test_scripts/run_unittests_node.sh).
@@ -26,15 +42,32 @@ description: Router - passes every request to Shortee.
 
 - :ConformanceTests: are `*.test.ts` files run with Vitest. Each starts :Router: with `node dist/server.js` in the working directory of the test run, on a free port, and stops it at the end.
 
-- :ConformanceTests: use a local HTTP server of their own as :Shortee:, and must not access the internet.
+- :ConformanceTests: use a local HTTP server of their own as :Shortee: and as Google, and must not access the internet.
 
 - :ConformanceTests: are executed via the run script [test_scripts/run_conformance_tests_node.sh](test_scripts/run_conformance_tests_node.sh).
 
 ***functional specs***
 
 # pass-requests
-:Router: passes every request to :Shortee: and answers with the response of :Shortee:.
+:Router: passes every request to :Shortee: and answers with the response of :Shortee:, except requests to `/admin` and to paths that start with `/admin/`, which never reach :Shortee:.
 - The method, the path with its query, the headers and the body of the request stay the same, except that `Host` is the host of `SHORTEE_URL`.
 - The status, the headers and the body of the response stay the same; a redirect is passed on, not followed.
 - Headers about a single connection, such as `Connection` and those it names, are not passed on in either direction; `Content-Length` always is, even when `Connection` names it.
 - When :Shortee: cannot be reached, the response is HTTP 502 with the text `Shortee is not available.`
+
+# admin-login
+An admin logs in with a Google account at `/admin/login`.
+- `GET /admin/login` redirects (HTTP 302) to Google with the scope `openid email`, the return address `/admin/login` on `PUBLIC_URL`, a random `state`, and `prompt=select_account`. The `state` is also set in the cookie `admin_state`, valid for 10 minutes.
+- When Google returns with a `code` and the `state` of the cookie, :Router: exchanges the code, sets :AdminSession: with the email of the account, and redirects (HTTP 302) to `/admin`.
+- When the `state` differs, Google returns an error or cannot be reached, or the email is not verified, the response is HTTP 400 with the text `Login failed.` and a link to `/admin/login`, and no :AdminSession: is set.
+- Both cookies are `HttpOnly`, `Secure` and `SameSite=Lax`, with the path `/admin`.
+- When one of :AdminSettings: is missing or `SESSION_KEY` is too short, every request to `/admin` and below gets HTTP 503 with the text `The admin page is not set up.`
+
+# admin-page
+`GET /admin` is an HTML page that says whether the account that is logged in is an admin.
+- Without a valid :AdminSession: it redirects (HTTP 302) to `/admin/login`.
+- When the email is in `ADMIN_EMAILS`, ignoring case, the page has the text `You are logged in as admin.`, the email and a button `Log out`. This is checked at each request.
+- For another email, the response is HTTP 403 with the text `You are not an admin.`, the email and the button `Log out`.
+- `Log out` sends `POST /admin/logout`, which removes :AdminSession: and answers with the text `You are logged out.` and a link to `/admin/login`.
+- Any other method or path below `/admin` gets HTTP 404 with the text `Page not found.`
+- Responses under `/admin` are not cached, cannot be shown in a frame, and allow no scripts.
