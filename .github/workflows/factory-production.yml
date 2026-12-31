@@ -159,6 +159,8 @@ jobs:
           refuse() {
             gh api -X DELETE "repos/$GH_REPO/issues/$ISSUE/labels/factory%3Aship" > /dev/null 2>&1 || true
             gh issue comment "$ISSUE" --body "🚫 **Not shipped.** $1"
+            # An issue that was closed while it had the label: its pull request is closed now.
+            node .github/factory/close-pull.mjs "$ISSUE" || echo "::warning::Cannot check whether to close pull request #$PR."
             echo "::notice::Not shipped: $1"
             exit 0
           }

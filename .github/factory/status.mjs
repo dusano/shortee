@@ -31,7 +31,8 @@ while (args[0]?.startsWith('--')) {
 }
 const final = flags.has('--final');
 const ifExists = flags.has('--if-exists');
-const [number, stepArg, state, note = ''] = args;
+const [number, stepArg] = args;
+let [, , state, note = ''] = args;
 const step = Number(stepArg);
 const STEPS = ['triage', 'memento change', 'memento check', 'memento review', 'regeneration', 'preview', 'production'];
 const MARKS = ['①', '②', '③', '④', '⑤', '⑥', '⑦'];
@@ -142,9 +143,12 @@ try {
   // A status written with fewer steps (an older version of the factory) gets the missing ones as pending.
   steps = fresh.map((empty, i) => steps[i] ?? empty);
   if (step === 1 && state === 'started') steps = fresh;
+  const item = await api(`/issues/${number}`);
+  // The issue was closed while the factory worked on it: nothing waits for a ship, and nobody is told to ship.
+  const dropped = state === 'waiting' && item.state === 'closed';
+  if (dropped) [state, note] = ['skipped', 'the issue is closed'];
   steps[step - 1] = { state, note, run: runUrl, ...(details.length ? { details } : {}) };
 
-  const item = await api(`/issues/${number}`);
   const body = render(steps, item);
   if (existing) {
     await api(`/issues/comments/${existing.id}`, { method: 'PATCH', body: JSON.stringify({ body }) });
@@ -153,7 +157,7 @@ try {
   }
 
   // The run ends: one comment, so that whoever follows the issue hears of it once.
-  if (state === 'failure' || (final && ['success', 'skipped', 'waiting'].includes(state))) {
+  if (state === 'failure' || (final && !dropped && ['success', 'skipped', 'waiting'].includes(state))) {
     await api(`/issues/${number}/comments`, { method: 'POST', body: JSON.stringify({ body: endEmail(item, steps) }) });
   }
   console.log(`#${number}: ${MARKS[step - 1]} ${STEPS[step - 1]} ${state}${note ? ` (${note})` : ''}`);

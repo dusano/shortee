@@ -31,6 +31,10 @@ Everything happens on the issue: you never need to open the pull request.
 6. **Try it live, and close the issue** if you are happy with it. The factory does not close it. For a further change,
    open a new issue: the factory does not act on comments once the change is merged.
 
+**Changed your mind?** Close the issue: the factory stops working on it and closes its pull request without merging it.
+The branch is kept, so you can go on later: reopen the issue and the pull request. (With the label `factory:ship` on the
+issue, the factory still ships it.)
+
 The factory reads the comments of the issue author, of the starter and of developers. You get two
 emails per run: one when the status comment is created, and one when the run ends (or fails).
 

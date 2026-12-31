@@ -35,7 +35,7 @@ export const ROUND_MARKER = '<!-- factory-round';
 const env = process.env;
 const repo = env.GITHUB_REPOSITORY;
 
-async function request(path, init = {}) {
+export async function request(path, init = {}) {
   const res = await fetch(`https://api.github.com/repos/${repo}${path}`, {
     ...init,
     headers: {
@@ -145,6 +145,11 @@ async function main() {
         process.exit(1);
       }
       if (!isDeveloper && (await turn(issue.number)).withDeveloper) await refuseTurn('Not started.');
+      if (issue.state === 'closed') {
+        await removeLabel(issue.number, LABELS.build.name);
+        await comment(issue.number, `🚫 **Not started.** This issue is closed: reopen it, then add the label \`${LABELS.build.name}\` again.`);
+        skip(`Issue #${issue.number} is closed.`);
+      }
       // A new run replaces the branch of the pull request: not when a developer worked on it.
       const pull = await factoryPull(issue.number);
       if (pull && (await commitsByPeople(pull.number)).length) {
@@ -229,6 +234,9 @@ async function main() {
       issue = event.issue;
       reply = issue.number;
     }
+
+    // Read again: "Close with comment" sends the comment a moment before the issue is closed.
+    if ((await request(`/issues/${issue.number}`)).state === 'closed') skip(`Issue #${issue.number} is closed: a comment starts nothing.`);
 
     const { withDeveloper, starter } = await turn(issue.number);
     const isDeveloper = isIn(developers, actor);
