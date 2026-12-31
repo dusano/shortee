@@ -252,7 +252,7 @@ production, every time (about 10 minutes). Try the app afterwards; if something 
 - **What Triage users can do:** start, steer and ship through the factory; nothing else (no push, no merge from
   GitHub, no workflows, no secrets).
 - **What Claude Code can do:** the jobs that run Claude Code have no GitHub token and can only read the repository.
-  While it runs, only the folder of the app (`shortee/`) is there, not the rest of the repository.
+  It works in a copy of the folder of the app (`shortee/`), not in the checkout of the repository.
   The API key is kept out of the commands it runs, which run in a sandbox. Separate jobs check what it wrote (a valid
   decision, a memento change that passes the check) before writing it to the issue or the repository.
 - **What runs the code:** the jobs that hold the preview host's key run none of the regenerated code; the app runs only
