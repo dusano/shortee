@@ -132,13 +132,14 @@ jobs:
         with:
           files: |
             ${{ runner.temp }}/claude-progress.json
-            ${{ github.workspace }}/${{ steps.setup.outputs.app }}/memento/.rs-toolkit/regeneration-plan.md
+            ${{ runner.temp }}/claude/${{ steps.setup.outputs.app }}/memento/.rs-toolkit/regeneration-plan.md
 
       - name: Regenerate with Claude Code
         id: claude
         uses: ./.github/actions/claude
         with:
           folder: ${{ steps.setup.outputs.app }}
+          outputs: src memento/plain_module memento/.rs-toolkit
           bedrock-api-key: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
           aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}

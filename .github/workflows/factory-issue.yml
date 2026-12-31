@@ -283,7 +283,7 @@ jobs:
             echo "revision=$revision" >> "$GITHUB_OUTPUT"
             node "$t/prompt.mjs" "$t/revision-prompt.md" "$out/prompt.md" revision \
               "ISSUE_FILE=$out/issue.md" "PR_FILE=$out/pr.md" "ISSUE=$ISSUE" "PR=$PR" "ROUND=$round" \
-              "MAX_ROUNDS=$MAX_REVISION_ROUNDS" "SPEC=$SPEC" "BASE=$base" "OUT_DIR=$out"
+              "MAX_ROUNDS=$MAX_REVISION_ROUNDS" "SPEC=$SPEC" "BASE=base" "OUT_DIR=$out"
           else
             round="${line#round=}"
             echo "Round $round of $MAX_ROUNDS"
@@ -300,6 +300,7 @@ jobs:
         uses: ./.github/actions/claude
         with:
           folder: ${{ steps.setup.outputs.app }}
+          base: ${{ steps.input.outputs.base }}
           bedrock-api-key: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
           aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
@@ -502,14 +503,15 @@ jobs:
           echo "head=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           node "$t/prompt.mjs" "$t/memento-prompt.md" "$out/prompt.md" "$MODE" \
             "ISSUE_FILE=$out/issue.md" "DECISION_FILE=$out/decision.json" "PR_FILE=$out/pr.md" "ISSUE=$ISSUE" \
-            "PR=$PR" "REVISION=$REVISION" "BASE=$BASE" "SPEC=$SPEC" "OUT_DIR=$out"
+            "PR=$PR" "REVISION=$REVISION" "BASE=base" "SPEC=$SPEC" "OUT_DIR=$out"
 
-      # Claude Code changes files in the checkout, which has no credentials; the job below checks and pushes.
+      # The changes of Claude Code come into the checkout, which has no credentials; the job below checks and pushes.
       - name: Run Claude Code
         id: claude
         uses: ./.github/actions/claude
         with:
           folder: ${{ steps.setup.outputs.app }}
+          base: ${{ env.BASE }}
           bedrock-api-key: ${{ secrets.AWS_BEARER_TOKEN_BEDROCK }}
           aws-region: ${{ vars.AWS_REGION || 'us-east-1' }}
           anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}

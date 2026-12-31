@@ -8,9 +8,8 @@
 # unprivileged user namespaces run (Ubuntu 24.04 restricts them with AppArmor), and checks that the sandbox works
 # before the session starts, as claude-code-action does for untrusted users. Without it, every command fails.
 #
-# Claude Code runs in the folder of the app (the input folder), the only one it needs: while it runs, git
-# sparse-checkout takes the other files out of the working tree, and they are back when it ends. This keeps them out
-# of its way; it is not a security barrier, because git's own data stays, for git diff.
+# Claude Code works in a copy of the folder of the app (the input folder), not in the checkout: the copy has a small git
+# repository of its own, and its changes are taken back into the checkout when the session ends (own-copy.sh).
 #
 # It installs the version of Claude Code that factory.yaml names (tools.claude-code): the binary of that version only,
 # checked against the checksum in Anthropic's manifest of the release. The sandbox tools come from
@@ -25,8 +24,14 @@ inputs:
     description: The prompt
     required: true
   folder:
-    description: The folder of the repository that Claude Code runs in, the only one that is there while it runs
+    description: The folder of the app, relative to the root of the repository; Claude Code works in a copy of it
     required: true
+  base:
+    description: A commit that Claude Code can compare the app with; in its copy it has the name base
+    default: ""
+  outputs:
+    description: What is taken back of the files that git ignores, relative to the folder and separated by spaces
+    default: ""
   bedrock-api-key:
     description: The API key of Amazon Bedrock; when it is set, Claude Code uses Bedrock, not the Anthropic API
     default: ""
@@ -139,6 +144,8 @@ runs:
         ADD_DIR: ${{ inputs.add-dir }}
         PROGRESS_FILE: ${{ inputs.progress-file }}
         FOLDER: ${{ inputs.folder }}
+        BASE: ${{ inputs.base }}
+        OUTPUTS: ${{ inputs.outputs }}
       run: |
         set -euo pipefail
         # Claude Code gets one key only: the one of Bedrock when it is set, else the one of Anthropic.
@@ -161,10 +168,14 @@ runs:
         args=(-p --model "$MODEL" --max-turns "$MAX_TURNS" --output-format stream-json --verbose --allowedTools "$ALLOWED")
         args+=(--disallowedTools "${DISALLOWED:+$DISALLOWED,}$deny")
         [ -z "$ADD_DIR" ] || args+=(--add-dir "$ADD_DIR")
-        # Only the folder stays in the working tree while Claude Code runs. This action is in the part that goes.
-        cp "$GITHUB_ACTION_PATH/progress.mjs" "$RUNNER_TEMP/claude-progress.mjs"
-        root="$PWD"
-        trap 'git -C "$root" sparse-checkout disable' EXIT
-        git sparse-checkout set --no-cone "/$FOLDER/"
-        cd "$FOLDER"
-        printf '%s' "$PROMPT" | claude "${args[@]}" | node "$RUNNER_TEMP/claude-progress.mjs" "$out" ${PROGRESS_FILE:+"$PROGRESS_FILE"}
+        . "$GITHUB_ACTION_PATH/own-copy.sh"
+        make_copy "$FOLDER" "$BASE"
+        status=0
+        (
+          cd "$copy" || exit 1
+          printf '%s' "$PROMPT" | claude "${args[@]}" | node "$GITHUB_ACTION_PATH/progress.mjs" "$out" ${PROGRESS_FILE:+"$PROGRESS_FILE"}
+        ) || status=$?
+        # Also when the session failed: the report of a failed regeneration reads its plan.
+        # shellcheck disable=SC2086 # The outputs are separated by spaces.
+        take_back "$FOLDER" $OUTPUTS
+        exit "$status"
