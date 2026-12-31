@@ -7,6 +7,7 @@
 # - A project token is limited to one environment of one project. The service is found by name in that project.
 # - The app keeps its links on a volume of the service, mounted at /data; without one, nothing is deployed. Railway never
 #   runs two deployments on one volume, so the app does not answer for a moment while it is replaced.
+# - A service that stores nothing, such as the router, is deployed with `volume: none`.
 name: Deploy to Railway
 description: Deploys an image to a Railway service and gives its address
 inputs:
@@ -22,6 +23,10 @@ inputs:
   url:
     description: The address of the app (empty for the service's first custom domain, else its Railway domain)
     required: false
+  volume:
+    description: Where the service must have a volume (none for a service that stores nothing)
+    required: false
+    default: /data
 outputs:
   url:
     description: The address of the app
@@ -39,4 +44,5 @@ runs:
         IMAGE: ${{ inputs.image }}
         SERVICE: ${{ inputs.service }}
         URL: ${{ inputs.url }}
+        VOLUME: ${{ inputs.volume }}
       run: bash "$GITHUB_ACTION_PATH/deploy.sh"

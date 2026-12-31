@@ -3,9 +3,14 @@
 name: factory-setup
 description: Node.js, pnpm, rs-toolkit and plain-parser for a factory job
 
+inputs:
+  spec:
+    description: The top module to work on (empty for the key `spec` of factory.yaml)
+    required: false
+
 outputs:
   spec:
-    description: The top module to regenerate (key `spec` of factory.yaml)
+    description: The top module to regenerate
     value: ${{ steps.config.outputs.spec }}
   app:
     description: The folder of the app, which holds its memento (such as shortee)
@@ -20,9 +25,11 @@ runs:
     - name: Read factory.yaml
       id: config
       shell: bash
+      env:
+        SPEC: ${{ inputs.spec }}
       run: |
         set -euo pipefail
-        spec="$(yq -r '.spec' factory.yaml)"
+        spec="${SPEC:-$(yq -r '.spec' factory.yaml)}"
         app="$(dirname "$(dirname "$spec")")"
         {
           echo "spec=$spec"

@@ -69,7 +69,7 @@ someone else removes the label, the factory puts it back.
 | ⑦ production | Waits for `factory:ship` (or a merge). Then the previewed image goes to production. | [`factory-production`](.github/workflows/factory-production.yml) |
 
 Every step starts from an issue with the label `factory:build`. Pull requests of developers and changes to the factory
-itself are not regenerated.
+itself are not regenerated. The one exception is [the router](#the-router).
 
 ## Feedback
 
@@ -169,6 +169,18 @@ pull request was merged in between), ⑦ is 🔴 and nothing is deployed.
 - Without a production host, ⑦ is ⚫ and the factory comments on the issue what to deploy yourself: the image by
   digest, its settings, and a `docker run` line.
 
+## The router
+
+[shortee.me](https://shortee.me) has a small router in front of Shortee, with a memento of its own in
+[`router/memento/`](router/memento/router.plain). The factory never changes it: developers do, with a pull request.
+
+When a change of `router/memento/` is merged into main, the workflow
+[`router-production`](.github/workflows/router-production.yml) regenerates its code, runs its tests, builds the image
+`ghcr.io/<owner>/<repo>-router` and deploys it. If a step before the deployment fails, the running router stays. To
+deploy the router of main without a change, run the workflow by hand.
+
+A fork needs no router. For one, see [docs/deploy-railway.md](docs/deploy-railway.md#a-router-in-front-of-the-app).
+
 ## Set it up in your fork
 
 1. **Fork** the repository.
@@ -211,6 +223,7 @@ Optional settings:
 | `PRODUCTION_HOST` | variable | `railway` to deploy what is shipped or merged; see [docs/deploy-railway.md](docs/deploy-railway.md). |
 | `RAILWAY_TOKEN` | secret of the environment `production` | The Railway project token, for `PRODUCTION_HOST=railway`. |
 | `PRODUCTION_URL` | variable | The address of production, for example `https://shortee.io`; the service's domain if not set. |
+| `ROUTER_SERVICE` | variable | The name of the Railway service of [the router](#the-router); without it, no router is deployed. |
 
 [`factory.yaml`](factory.yaml) names the top module and the versions of Node.js, pnpm, rs-toolkit and Claude Code
 that the factory runs with.

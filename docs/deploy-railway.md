@@ -88,6 +88,24 @@ code of main: a reset then deploys that image again.
 The next merge of a factory pull request deploys it. To stop deploying, remove the variable:
 `gh variable delete PRODUCTION_HOST -R <owner>/<repo>`.
 
+## A router in front of the app
+
+Optional: the [router](../router/memento/router.plain) takes the requests to the public address and passes them to the
+app. It is a second service in the same project, and the same token deploys it.
+
+1. **Create the service** in the project from any public image, with no volume. Its variables are `PORT` (`8080`) and
+   `SHORTEE_URL`, the private address of the app's service, for example `http://shortee.railway.internal:8080`.
+2. **Move the public domain** from the app's service to the router, once the router runs.
+3. **Name both services:**
+
+   ```sh
+   gh variable set PRODUCTION_SERVICE -R <owner>/<repo> --body shortee
+   gh variable set ROUTER_SERVICE -R <owner>/<repo> --body router
+   ```
+
+4. **Deploy the router:** run the workflow `router-production` on the branch `main`. Its image must be public, like the
+   app's. After that, each merge that changes `router/memento/` deploys it.
+
 ## Security
 
 - The token is given only to the job that talks to Railway. That job runs none of the regenerated code.

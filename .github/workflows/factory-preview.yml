@@ -21,7 +21,8 @@
 # and joins them into one tag for both platforms.
 #
 # It runs only from the workflow factory-issue, after a successful regeneration. (And from shortee-reset, for the
-# image of the baseline of production: with no pull request and no issue, it only builds and pushes the image.)
+# image of the baseline of production, and from router-production, for the image of the router: with no pull request and
+# no issue, it only builds and pushes the image.)
 name: factory-preview
 
 on:
@@ -39,6 +40,10 @@ on:
         description: The hash of the code that the tests of the regeneration passed
         type: string
         required: true
+      image-suffix:
+        description: What the name of the image has after the name of the repository (such as -router)
+        type: string
+        default: ""
       pr:
         description: Pull request of the code (none for shortee-reset)
         type: string
@@ -179,9 +184,10 @@ jobs:
           HASH: ${{ needs.build.outputs.hash }}
           PR: ${{ inputs.pr }}
           PLATFORMS: ${{ needs.start.outputs.platforms }}
+          SUFFIX: ${{ inputs.image-suffix }}
         run: |
           set -euo pipefail
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          image="ghcr.io/${GITHUB_REPOSITORY,,}$SUFFIX"
           retry() {
             for attempt in 1 2 3; do
               "$@" && return 0

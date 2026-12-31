@@ -17,7 +17,8 @@
 # It runs only from the workflow factory-issue, for the pull request of an issue with the label `factory:build`: every
 # step of the factory starts from such an issue. (And from shortee-reset, which regenerates the memento of the main
 # branch for the baseline of production, with no pull request and no issue.) The repository also changes without the factory (pull requests of
-# developers, changes to the factory itself), and those are not regenerated.
+# developers, changes to the factory itself), and those are not regenerated. The exception is the router:
+# router-production calls it with the memento of the router in `spec`.
 name: factory-regenerate
 
 on:
@@ -27,6 +28,10 @@ on:
         description: Branch (or commit) to regenerate
         type: string
         required: true
+      spec:
+        description: The top module to regenerate (empty for the one of factory.yaml)
+        type: string
+        default: ""
       pr:
         description: Pull request of the branch (none for shortee-reset)
         type: string
@@ -84,7 +89,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     concurrency:
-      group: factory-regenerate-${{ inputs.ref }}
+      group: factory-regenerate-${{ inputs.ref }}${{ inputs.spec && format('-{0}', inputs.spec) }}
       cancel-in-progress: true
     permissions:
       contents: read
@@ -96,6 +101,8 @@ jobs:
 
       - id: setup
         uses: ./.github/actions/factory-setup
+        with:
+          spec: ${{ inputs.spec }}
 
       - name: Remember the commit and keep the test scripts
         id: commit
@@ -197,7 +204,9 @@ jobs:
           APP: ${{ steps.setup.outputs.app }}
         run: |
           set -uo pipefail
-          bash "$RUNNER_TEMP/test_scripts/prepare_environment_node.sh" "$APP/src" || exit 1
+          # A memento whose conformance script builds the code itself has no script to prepare the environment.
+          prepare="$RUNNER_TEMP/test_scripts/prepare_environment_node.sh"
+          [ ! -f "$prepare" ] || bash "$prepare" "$APP/src" || exit 1
           bash "$RUNNER_TEMP/test_scripts/run_conformance_tests_node.sh" "$APP/src" "$APP/memento/plain_module/tests" 2>&1 | tee "$RUNNER_TEMP/conformance.log"
           code="${PIPESTATUS[0]}"
           echo "passed=$(sed 's/\x1b\[[0-9;]*m//g' "$RUNNER_TEMP/conformance.log" | grep -oE 'Tests +[0-9]+ passed' | tail -n 1 | grep -oE '[0-9]+')" >> "$GITHUB_OUTPUT"
