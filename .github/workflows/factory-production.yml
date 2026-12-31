@@ -20,6 +20,7 @@ run-name: "factory: production of ${{ github.sha }}"
 on:
   push:
     branches: [main]
+    paths: ["shortee/memento/**"] # the folder of `spec` in factory.yaml: a pull request of the factory changes only it
   workflow_call:
     inputs:
       pr:
