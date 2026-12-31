@@ -10,9 +10,6 @@ Submitting :ShortenForm: with URL `not a url` shows `URL does not have a valid f
 - The URL textbox has `aria-invalid="true"` and still holds `not a url`.
 - `Your new URL has been created successfully!` is not shown.
 
-# alias-kept
-Submitting :ShortenForm: with URL `not a url` and alias `kept-alias` shows `URL does not have a valid format`, and the `Alias` textbox still holds `kept-alias`.
-
 # other-scheme-rejected
 Submitting :ShortenForm: with each of the URLs `javascript:alert(1)`, `mailto:someone@example.com`, `file:///etc/hosts` and `ftp://example.com/file` shows `URL does not have a valid format` under the URL field.
 - The URL textbox has `aria-invalid="true"` and still holds the submitted URL.

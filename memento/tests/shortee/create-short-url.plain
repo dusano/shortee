@@ -6,21 +6,10 @@ func_id: create-short-url
 ***conformance tests***
 
 # empty-form
-`GET /` shows a textbox labelled `URL` (required, type `url`, empty), after it a textbox labelled `Alias` (not required, named `alias`, empty), an enabled `Shorten it` button, and no text `Your new URL has been created successfully!`.
+`GET /` shows a textbox labelled `URL` (required, type `url`, empty), an enabled `Shorten it` button, and no text `Your new URL has been created successfully!`.
 
 # create-url
 Submitting :ShortenForm: with URL `https://example.com/some/path` shows `Your new URL has been created successfully!`.
-- The page has no URL textbox, no `Alias` textbox and no `Shorten it` button.
-
-# chosen-alias
-Submitting :ShortenForm: with URL `https://example.com/chosen` and the alias `My_web-site-` followed by 8 random letters or digits shows `Your new URL has been created successfully!`.
-- The `New URL` link's href is :BaseUrl:, `/`, and that alias.
-- A `GET` of that href, without following redirects, returns HTTP 308 with `Location` `https://example.com/chosen`.
-
-# trimmed-alias
-Submitting :ShortenForm: with URL `https://example.com/trimmed` and an alias of two spaces, `trimmed-` followed by 8 random letters or digits, and two spaces shows a `New URL` link whose href is :BaseUrl:, `/`, and the alias without the spaces.
-
-# blank-alias
-Submitting :ShortenForm: with URL `https://example.com/blank` and an alias of three spaces shows a `New URL` link whose href is :BaseUrl:, `/`, and 10 letters or digits.
+- The page has no URL textbox and no `Shorten it` button.
 
 ***acceptance tests***
