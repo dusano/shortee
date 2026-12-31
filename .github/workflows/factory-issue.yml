@@ -108,8 +108,18 @@ jobs:
           set -euo pipefail
           role="$(gh api "repos/${GH_REPO}/collaborators/${AUTHOR}/permission" --jq '.role_name // .permission' 2>/dev/null || echo none)"
           echo "${AUTHOR}: ${role}"
+          # The one role that can start the factory without being a developer (write access) gets the explanation.
           case "$role" in
-            admin|maintain|write|triage) ;;
+            triage)
+              gh issue comment "$ISSUE" --body-file - <<'EOF'
+          👋 **Want the factory to build this?** Add the label **`factory:build`** to this issue.
+
+          The factory follows up here: it may ask questions, then gives you a link to try the change. Comment here to have it changed. When you are happy with it, add the label **`factory:ship`** to put it live.
+          EOF
+              ;;
+            write|maintain|admin)
+              echo "${AUTHOR} is a developer: no comment."
+              ;;
             *)
               echo "${AUTHOR} cannot start the factory."
               gh issue comment "$ISSUE" --body-file - <<'EOF'
@@ -117,14 +127,8 @@ jobs:
 
           If they give you access, add the label **`factory:build`** to this issue to start. A maintainer can also start it for you.
           EOF
-              exit 0
               ;;
           esac
-          gh issue comment "$ISSUE" --body-file - <<'EOF'
-          👋 **Want the factory to build this?** Add the label **`factory:build`** to this issue.
-
-          The factory follows up here: it may ask questions, then gives you a link to try the change. Comment here to have it changed. When you are happy with it, add the label **`factory:ship`** to put it live.
-          EOF
 
   gate:
     # factory:build or factory:ship on an issue; a comment by a person on an issue that waits for answers, or on an
