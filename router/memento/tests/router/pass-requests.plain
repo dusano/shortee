@@ -1,0 +1,29 @@
+---
+module: router
+func_id: pass-requests
+---
+
+***conformance tests***
+
+# passes-get
+`GET /some/path?x=1&y=a%20b` with the header `X-Test: one` reaches :Shortee: with the same method, path, query and header, and with the host of `SHORTEE_URL` as `Host`.
+
+# passes-post
+A `POST` to `/` with the body `url=https%3A%2F%2Fexample.com` and the content type `application/x-www-form-urlencoded` reaches :Shortee: with the same body and content type.
+
+# passes-response
+When :Shortee: answers HTTP 404 with the header `X-Answer: two` and the body `Page not found`, the response of :Router: has the same status, header and body.
+
+# passes-redirect
+When :Shortee: answers HTTP 308 with `Location` `https://example.com/page?x=1`, :Router: answers the same, and :Shortee: got one request.
+
+# passes-compressed-response
+When :Shortee: answers with a gzip body and `Content-Encoding: gzip`, the response of :Router: has the same header and the same bytes.
+
+***acceptance tests***
+
+# shortee-not-available
+When nothing answers at `SHORTEE_URL`, `GET /` returns HTTP 502 with the body `Shortee is not available.`; once :Shortee: answers there, the next `GET /` returns its response, with no restart of :Router:.
+
+# content-length-named-in-connection
+A `GET /a` with the header `Connection: close, Content-Length` and the text of another request, `GET /hidden`, as its body reaches :Shortee: as one request, `GET /a`, with that text as its body.

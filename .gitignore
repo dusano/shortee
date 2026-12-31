@@ -1,4 +1,5 @@
 .claude/
 .rs-toolkit/
 plain_module/
+/router/src/
 /shortee/src/
