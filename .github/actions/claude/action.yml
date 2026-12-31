@@ -164,7 +164,20 @@ runs:
         # Only the folder stays in the working tree while Claude Code runs. This action is in the part that goes.
         cp "$GITHUB_ACTION_PATH/progress.mjs" "$RUNNER_TEMP/claude-progress.mjs"
         root="$PWD"
-        trap 'git -C "$root" sparse-checkout disable' EXIT
+        # The sandbox of the commands leaves empty placeholders of protected files (.env, package.json, …) in the folder
+        # that Claude Code runs in, and .gitmodules in the root. They are removed when it ends, or the checks after it would
+        # take them for its work: every new file directly in those two folders that is empty.
+        new_files() { git -C "$root" ls-files -z --others --exclude-standard -- ':(glob)*' ":(glob)$FOLDER/*"; }
+        new_files > "$RUNNER_TEMP/claude-files-before"
+        restore() {
+          git -C "$root" sparse-checkout disable
+          new_files | while IFS= read -r -d '' file; do
+            if [ -f "$root/$file" ] && [ ! -s "$root/$file" ] && ! grep -qzxF -- "$file" "$RUNNER_TEMP/claude-files-before"; then
+              rm -- "$root/$file"
+            fi
+          done
+        }
+        trap restore EXIT
         git sparse-checkout set --no-cone "/$FOLDER/"
         cd "$FOLDER"
         printf '%s' "$PROMPT" | claude "${args[@]}" | node "$RUNNER_TEMP/claude-progress.mjs" "$out" ${PROGRESS_FILE:+"$PROGRESS_FILE"}
