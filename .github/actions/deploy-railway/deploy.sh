@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Deploys an image to a Railway service; see action.yml.
-# Env: RAILWAY_TOKEN, IMAGE, SERVICE, URL, GITHUB_OUTPUT.
+# Env: RAILWAY_TOKEN, IMAGE, SERVICE, URL, VOLUME, GITHUB_OUTPUT.
 set -euo pipefail
 
 API=https://backboard.railway.com/graphql/v2
@@ -32,22 +32,24 @@ else
   service=""
 fi
 if [ -z "$service" ]; then
-  echo "::error::No Railway service '${SERVICE:-}' in the project $(jq -r .projectToken.project.name <<<"$token"); it has: $(jq -r 'map(.name) | join(", ") | if . == "" then "none" else . end' <<<"$services"). Set PRODUCTION_SERVICE to its name."
+  echo "::error::No Railway service '${SERVICE:-}' in the project $(jq -r .projectToken.project.name <<<"$token"); it has: $(jq -r 'map(.name) | join(", ") | if . == "" then "none" else . end' <<<"$services"). Set PRODUCTION_SERVICE (for the router, ROUTER_SERVICE) to its name."
   exit 1
 fi
 echo "Service $SERVICE in $(jq -r '"\(.projectToken.project.name) (\(.projectToken.environment.name))"' <<<"$token")"
 ids="$(jq -nc --arg s "$service" --arg e "$env" '{s: $s, e: $e}')"
 # The app keeps its links in /data. Without a volume there it would run, and lose them at the next deployment.
-if volumes="$(gql 'query($e: String!) { environment(id: $e) { volumeInstances { edges { node { mountPath serviceId } } } } }' \
+if [ "$VOLUME" = none ]; then
+  echo "No volume needed"
+elif volumes="$(gql 'query($e: String!) { environment(id: $e) { volumeInstances { edges { node { mountPath serviceId } } } } }' \
   "$(jq -c '{e}' <<<"$ids")" 2> /dev/null)"; then
-  if ! jq -e --arg s "$service" 'any(.environment.volumeInstances.edges[].node; .serviceId == $s and .mountPath == "/data")' \
+  if ! jq -e --arg s "$service" --arg v "$VOLUME" 'any(.environment.volumeInstances.edges[].node; .serviceId == $s and .mountPath == $v)' \
     <<<"$volumes" > /dev/null; then
-    echo "::error::The service $SERVICE has no volume at /data, so its links would be lost at the next deployment. Add one in Railway (docs/deploy-railway.md). Nothing was deployed."
+    echo "::error::The service $SERVICE has no volume at $VOLUME, so its links would be lost at the next deployment. Add one in Railway (docs/deploy-railway.md). Nothing was deployed."
     exit 1
   fi
-  echo "Volume at /data"
+  echo "Volume at $VOLUME"
 else
-  echo "::warning::Cannot read the volumes of $SERVICE. Check in Railway that it has one at /data: without it, its links are lost at the next deployment."
+  echo "::warning::Cannot read the volumes of $SERVICE. Check in Railway that it has one at $VOLUME: without it, its links are lost at the next deployment."
 fi
 echo "::endgroup::"
 
