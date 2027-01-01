@@ -1,0 +1,23 @@
+---
+module: router
+func_id: order-desk
+---
+
+***conformance tests***
+
+# reaches-order-desk
+With the `shortee_user` of `Ana`, `GET /_/factory?a=1` and `POST /_/factory` with a body reach :OrderDesk: with the same method, path, query and body, with `Shortee-User: Ana` and without `shortee_user`. Its responses are returned, and :Shortee: gets no request.
+
+# paths
+With the `shortee_user` of `Ana`, `GET /_/factory/more` reaches :OrderDesk: and not :Shortee:, and `GET /_/factory2` reaches :Shortee: and not :OrderDesk:.
+
+***acceptance tests***
+
+# not-logged-in
+`GET` and `POST /_/factory` without a cookie, also with the header `Shortee-User: Eve`, get HTTP 403 with `To change Shortee, open the login link from your email.`, `Cache-Control: no-store` and a `Content-Security-Policy` with `default-src 'none'`. They reach neither :OrderDesk: nor :Shortee:.
+
+# removed-user
+After the :User: is removed, `GET /_/factory` with their `shortee_user` gets HTTP 403 and does not reach :OrderDesk:.
+
+# not-available
+`GET /_/factory` with the `shortee_user` of `Ana` gets HTTP 502 with `Shortee factory is not available.` when nothing listens at `ORDER_DESK_URL`, and when `ORDER_DESK_URL` is not set. `GET /` still returns the response of :Shortee:.

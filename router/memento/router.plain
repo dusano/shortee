@@ -1,10 +1,12 @@
 ---
-description: Router - passes requests to Shortee, logs users in, and has an admin page.
+description: Router - passes requests to Shortee and the order desk, logs users in, and has an admin page.
 ---
 
 ***definitions***
 
 - :Shortee: is the web application behind :Router:, at the origin in the environment variable `SHORTEE_URL`, e.g. `http://localhost:3000`.
+
+- :OrderDesk: is the web application where users order changes to :Shortee:, at the origin in the environment variable `ORDER_DESK_URL`. It is not a part of :Shortee:.
 
 - :Router: is an HTTP server on the port in the environment variable `PORT`.
 
@@ -27,7 +29,7 @@ description: Router - passes requests to Shortee, logs users in, and has an admi
 
 - :UserCookie: is the cookie `shortee_user`. It holds the `code` of the :User: who logged in, and is valid for 365 days, until the :User: is removed.
 
-- :UserHeader: is the request header `Shortee-User`. It tells :Shortee: the `name` of the :User: who is logged in, percent-encoded as UTF-8, e.g. `%C5%BDiga%20Novak` for `Žiga Novak`.
+- :UserHeader: is the request header `Shortee-User`. It tells :Shortee: and :OrderDesk: the `name` of the :User: who is logged in, percent-encoded as UTF-8, e.g. `%C5%BDiga%20Novak` for `Žiga Novak`.
 
 - :EmailSettings: are the environment variables for sending email with Resend:
   - `RESEND_API_KEY`: the key of the Resend account
@@ -59,7 +61,7 @@ description: Router - passes requests to Shortee, logs users in, and has an admi
 
 - Emails are sent with one `POST` to `https://api.resend.com/emails`, with `RESEND_API_KEY` as the bearer token and the JSON fields `from`, `to`, `subject` and `text`. Any status other than 2xx, and no answer within 10 seconds, is a failure. The environment variable `EMAIL_API_URL` replaces this address in tests.
 
-- The pages of a :LoginLink: and of `/_/logout` look like :Shortee:, not like the admin pages. Their CSS is allowed in the same way as that of the admin pages.
+- The pages of a :LoginLink:, of `/_/logout` and of `/_/factory` look like :Shortee:, not like the admin pages. Their CSS is allowed in the same way as that of the admin pages.
   - Background `#090909`, text `#fafafa`, errors `#ef4444`, system font, one column of at most 640 px.
   - Input fields have the background `#171717` and a 1 px border `#404040`, `#e0ff6e` when focused. The button is `#e0ff6e` with black text.
   - The intro page fits on the screen of a phone, 375 by 667 px, without scrolling.
@@ -74,14 +76,14 @@ description: Router - passes requests to Shortee, logs users in, and has an admi
 
 - :ConformanceTests: are `*.test.ts` files run with Vitest. Each starts :Router: with `node dist/server.js` in the working directory of the test run, on a free port, and stops it at the end.
 
-- :ConformanceTests: use a local HTTP server of their own as :Shortee:, as Google and as Resend, a new `DATA_DIR` for each test, and must not access the internet.
+- :ConformanceTests: use a local HTTP server of their own as :Shortee:, as :OrderDesk:, as Google and as Resend, a new `DATA_DIR` for each test, and must not access the internet.
 
 - :ConformanceTests: are executed via the run script [test_scripts/run_conformance_tests_node.sh](test_scripts/run_conformance_tests_node.sh).
 
 ***functional specs***
 
 # pass-requests
-:Router: passes every request to :Shortee: and answers with the response of :Shortee:, except requests to the paths that :Router: answers itself, which never reach :Shortee:: `/admin`, paths that start with `/admin/`, `/_/logout`, and the path of each :LoginLink:, also of a removed :User:.
+:Router: passes every request to :Shortee: and answers with the response of :Shortee:, except requests to these paths, which never reach :Shortee:: `/admin`, paths that start with `/admin/`, `/_/logout`, `/_/factory`, paths that start with `/_/factory/`, and the path of each :LoginLink:, also of a removed :User:.
 - The method, the path with its query, the headers and the body of the request stay the same, except that `Host` is the host of `SHORTEE_URL`, :UserCookie: is removed, and :UserHeader: comes only from :Router:.
 - The status, the headers and the body of the response stay the same; a redirect is passed on, not followed.
 - Headers about a single connection, such as `Connection` and those it names, are not passed on in either direction; `Content-Length` always is, even when `Connection` names it.
@@ -158,3 +160,8 @@ Each request with a valid :UserCookie: that :Router: passes to :Shortee: has one
 - The :LoginLink: still works after that, and so does :UserCookie: in other browsers.
 - Another method gets HTTP 404 with the text `Page not found.` and removes no cookie.
 - These responses are not cached, cannot be shown in a frame, and allow no scripts.
+
+# order-desk
+:Router: passes the requests of a :User: who is logged in to `/_/factory`, and to paths that start with `/_/factory/`, to :OrderDesk:, in the same way as other requests to :Shortee:, with the same :UserHeader:.
+- Without a valid :UserCookie:, and as long as the :User: has no `name`, the response is HTTP 403: a page with the text `To change Shortee, open the login link from your email.` It is not cached, cannot be shown in a frame, and allows no scripts.
+- When `ORDER_DESK_URL` is not set or :OrderDesk: cannot be reached, the response is HTTP 502 with the text `Shortee factory is not available.`

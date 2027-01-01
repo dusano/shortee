@@ -1,0 +1,29 @@
+---
+module: order-desk
+func_id: order-form
+---
+
+***conformance tests***
+
+# shows-form
+`GET /_/factory` returns HTTP 200 with the heading `What would you like to change in Shortee?`, an empty required text area `order` without a placeholder, and the button `Order it` in a form sent with `POST` to `/_/factory`.
+
+# shows-header
+The header of `GET /_/factory` has the link `Shortee factory` to `/_/factory`, then `Žiga Novak`, then the button `log out` in a form sent with `POST` to `/_/logout`.
+
+# back-to-shortee
+`GET /_/factory` has the link `back to Shortee` to `/`.
+
+***acceptance tests***
+
+# no-user
+`GET` and `POST /_/factory` without `Shortee-User`, and with `Shortee-User: %FF`, get HTTP 403 with `Not logged in.`
+
+# name-is-escaped
+With `Shortee-User: %3Cb%3EAna`, the header shows `<b>Ana` as text.
+
+# other-requests
+`GET /`, `GET /_/factory/more` and `PUT /_/factory` get HTTP 404 with `Page not found.`
+
+# protective-headers
+The responses to `GET /_/factory`, `POST /_/factory` with an :Order:, and `GET /` have `Cache-Control: no-store` and a `Content-Security-Policy` with `default-src 'none'` and `frame-ancestors 'none'`. The one of the form allows its script by its hash, and none has `'unsafe-inline'`.

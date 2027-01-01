@@ -69,7 +69,7 @@ someone else removes the label, the factory puts it back.
 | ⑦ production | Waits for `factory:ship` (or a merge). Then the previewed image goes to production. | [`factory-production`](.github/workflows/factory-production.yml) |
 
 Every step starts from an issue with the label `factory:build`. Pull requests of developers and changes to the factory
-itself are not regenerated. The one exception is [the router](#the-router).
+itself are not regenerated. The exceptions are [the router](#the-router) and [the order desk](#the-order-desk).
 
 ## Feedback
 
@@ -181,6 +181,18 @@ deploy the router of main without a change, run the workflow by hand.
 
 A fork needs no router. For one, see [docs/deploy-railway.md](docs/deploy-railway.md#a-router-in-front-of-the-app).
 
+## The order desk
+
+Users who are logged in to [shortee.me](https://shortee.me) order changes to Shortee at `/_/factory`. These pages are the
+order desk, with a memento of its own in [`order-desk/memento/`](order-desk/memento/order-desk.plain). It belongs to the
+factory, not to Shortee: an order never changes it, only developers do, with a pull request. For now it only shows the
+order back to the user.
+
+It is deployed like the router, by
+[`order-desk-production`](.github/workflows/order-desk-production.yml), as the image
+`ghcr.io/<owner>/<repo>-order-desk`. It needs the router, which passes it the requests of logged-in users. To set it up, see
+[docs/deploy-railway.md](docs/deploy-railway.md#the-order-desk).
+
 ## Set it up in your fork
 
 1. **Fork** the repository.
@@ -224,6 +236,7 @@ Optional settings:
 | `RAILWAY_TOKEN` | secret of the environment `production` | The Railway project token, for `PRODUCTION_HOST=railway`. |
 | `PRODUCTION_URL` | variable | The address of production, for example `https://shortee.io`; the service's domain if not set. |
 | `ROUTER_SERVICE` | variable | The name of the Railway service of [the router](#the-router); without it, no router is deployed. |
+| `ORDER_DESK_SERVICE` | variable | The name of the Railway service of [the order desk](#the-order-desk); without it, no order desk is deployed. |
 
 [`factory.yaml`](factory.yaml) names the top module and the versions of Node.js, pnpm, rs-toolkit and Claude Code
 that the factory runs with.

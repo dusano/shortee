@@ -10,7 +10,7 @@ imports:
 Every page has a header and the page content.
 - The `<html>` element has `lang="en"`.
 - The header holds a link with text :AppTitle: to `/`.
-- The page content is centered, at most 640 px wide.
+- The header and the page content are centered, at most 640 px wide.
 - The page background is `#090909`.
 - The content of the home page `GET /` is the hero:
   - a visually hidden level-1 heading :AppTitle:
@@ -22,14 +22,9 @@ Every page has a header and the page content.
 # page-not-found
 A request for a path that matches no page returns HTTP 404 and shows an error :Alert: `Page not found` in the page layout.
 
-# user-name
-When the request has the header `Shortee-User`, every page shows the name in it on the right side of the header, on the same line as the link :AppTitle:, in 14 px `#a1a1aa` text.
-- The value of `Shortee-User` is percent-encoded as UTF-8, e.g. `%C5%BDiga%20Novak` is shown as `Žiga Novak`. A value that cannot be decoded is ignored.
-- A name that does not fit on the line is cut off with an ellipsis.
-- A page with a name has `Cache-Control: private, no-cache`.
-
-# log-out
-Next to the name, at the right edge of the header, every page has a button `Log out` that sends `POST /_/logout`, in underlined 14 px `#a1a1aa` text.
-- The server in front of :App: answers `/_/logout`; :App: has no such page.
-- The button always shows whole, on one line; only the name is cut off.
-- A page without a name has no such button.
+# change-shortee
+When the request has the header `Shortee-User`, the user is logged in, and every page has a link `change Shortee` to `/_/factory` at the right edge of the header, on the same line as the link :AppTitle:, in underlined 14 px `#a1a1aa` text.
+- The server in front of :App: sends `Shortee-User` only for users who are logged in. Its value is the name of the user, percent-encoded as UTF-8, e.g. `%C5%BDiga%20Novak` for `Žiga Novak`. No page shows the name.
+- The server in front of :App: also answers `/_/factory`; :App: has no such page.
+- Without `Shortee-User`, the header has only the link :AppTitle:.
+- A page for a logged-in user has `Cache-Control: private, no-cache`.

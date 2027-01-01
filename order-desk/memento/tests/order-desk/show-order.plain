@@ -1,0 +1,32 @@
+---
+module: order-desk
+func_id: show-order
+---
+
+***conformance tests***
+
+# shows-order
+`POST /_/factory` with the `order` `Make the button blue.` returns HTTP 200 with the heading `Your order`, that text, the button `change order` and the link `back to Shortee` to `/`.
+
+# keeps-line-breaks
+For the `order` ` First line`, CRLF, CRLF, `Žiga 🙂 ` the page shows `First line`, an empty line and `Žiga 🙂`, without the whitespace around them.
+
+# longest-order
+An `order` of 2000 characters with a line break, sent as CRLF, among them is shown.
+
+# same-header
+The header of the page has the link `Shortee factory` to `/_/factory`, `Žiga Novak` and the button `log out`.
+
+***acceptance tests***
+
+# empty-order
+No `order`, an empty one and one of spaces and line breaks get HTTP 400: the form with `Describe what you would like to change.`
+
+# too-long
+An `order` of 2001 characters gets HTTP 400: the form with these characters in the text area and `Use at most 2000 characters.`
+
+# order-is-escaped
+For the `order` `</textarea><b>"Hi" & bye`, the page shows exactly this text, and has no `<b>` element.
+
+# huge-body
+A body of 200 kB gets HTTP 413 with `The order is too long.`, and the next `GET /_/factory` gets HTTP 200.

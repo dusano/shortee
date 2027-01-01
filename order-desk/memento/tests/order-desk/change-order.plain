@@ -1,0 +1,14 @@
+---
+module: order-desk
+func_id: change-order
+---
+
+***conformance tests***
+
+# form-has-order
+After `POST /_/factory` with an `order` of two lines, sending the form of `change order` returns HTTP 200: the form with the heading `What would you like to change in Shortee?` and the same two lines in the text area, without an error message.
+
+***acceptance tests***
+
+# order-is-escaped
+For the `order` `</textarea><b>"Hi" & bye`, sending the form of `change order` returns the form with exactly this text in the text area.

@@ -1,0 +1,75 @@
+# Deploys the order desk (order-desk/memento/), the pages under /_/factory where users order changes to Shortee, when a
+# change of its memento is merged into main, or when a developer runs the workflow by hand on main. Set up in
+# docs/deploy-railway.md; without the repository variable ORDER_DESK_SERVICE it does nothing.
+#
+# It works like router-production: the code is regenerated from the memento on main, tested, built into the image
+# ghcr.io/<owner>/<repo>-order-desk and deployed. When a step before the deployment fails, the running order desk stays.
+#
+# It is not a step of the factory: no issue starts it, and the factory changes only the memento of the app. So nobody
+# can change the order desk with an order.
+name: order-desk-production
+
+on:
+  push:
+    branches: [main]
+    paths: ["order-desk/memento/**"]
+  workflow_dispatch:
+
+# One at a time. Of several waiting merges, GitHub keeps only the newest, which has the changes of all.
+concurrency:
+  group: order-desk-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  regenerate:
+    if: vars.ORDER_DESK_SERVICE != '' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+      actions: read
+    uses: ./.github/workflows/factory-regenerate.yml
+    with:
+      ref: ${{ github.sha }}
+      spec: order-desk/memento/order-desk.plain
+    secrets: inherit
+
+  image:
+    needs: regenerate
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+      packages: write
+    uses: ./.github/workflows/factory-preview.yml
+    with:
+      commit: ${{ needs.regenerate.outputs.commit }}
+      code-artifact-id: ${{ needs.regenerate.outputs.code-artifact-id }}
+      code-hash: ${{ needs.regenerate.outputs.code-hash }}
+      image-suffix: -order-desk
+
+  # Only this job has the host's secret; it runs none of the code.
+  deploy:
+    needs: image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment:
+      name: production
+      url: ${{ steps.railway.outputs.url }}/_/factory
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: .github/actions
+          persist-credentials: false
+      - name: Deploy the order desk to Railway
+        id: railway
+        uses: ./.github/actions/deploy-railway
+        with:
+          token: ${{ secrets.RAILWAY_TOKEN }}
+          image: ${{ needs.image.outputs.image }}
+          service: ${{ vars.ORDER_DESK_SERVICE }}
+          url: ${{ vars.PRODUCTION_URL }} # the order desk itself answers only logged-in users
+          volume: none # it stores nothing

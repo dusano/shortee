@@ -141,6 +141,28 @@ are sent with [Resend](https://resend.com); without these settings a user is add
 
 Anyone who has a login link can log in as its user. **Remove** on the admin page makes the link stop working for good.
 
+### The order desk
+
+Logged-in users order changes at `/_/factory` on the public address. The [order desk](../order-desk/memento/order-desk.plain)
+is a third service in the same project. Without it, `/_/factory` answers that it is not available, and everything else works.
+
+1. **Create the service** in the project from any public image, with the name `order-desk` and the variable `PORT`
+   (`8080`). It needs no volume and no public address: only the router reaches it.
+2. **Tell the router where it is:** add the variable `ORDER_DESK_URL` to the router's service, with the private address
+   of the order desk, for example `http://order-desk.railway.internal:8080`, and deploy the router.
+3. **Name the service:**
+
+   ```sh
+   gh variable set ORDER_DESK_SERVICE -R <owner>/<repo> --body order-desk
+   ```
+
+4. **Deploy the order desk:** run the workflow `order-desk-production` on the branch `main`. The first run creates the
+   package `<repo>-order-desk`. If it is private, Railway cannot pull it and the job `deploy` fails: make the package
+   public, like the app's, and re-run the failed job. After that, each merge that changes `order-desk/memento/` deploys it.
+
+The workflow checks that Railway runs the new version and that the public address answers. It cannot open `/_/factory`,
+which needs a login: open it yourself after the first deployment.
+
 ## Security
 
 - The token is given only to the job that talks to Railway. That job runs none of the regenerated code.

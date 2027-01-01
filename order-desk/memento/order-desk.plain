@@ -1,0 +1,95 @@
+---
+description: Order desk - the page where users order changes to Shortee from the software factory.
+---
+
+***definitions***
+
+- :OrderDesk: is an HTTP server on the port in the environment variable `PORT`. Users know it as `Shortee factory`. The server in front of it passes it the requests of logged-in users to `/_/factory` and below.
+
+- :UserName: is the name of the user, from the request header `Shortee-User`, where it is percent-encoded as UTF-8, e.g. `%C5%BDiga%20Novak` for `Žiga Novak`.
+
+- :Order: is the text in which a user says what they want to change in Shortee.
+  - 1 to 2000 characters
+  - no whitespace around it
+  - each line break is one line feed
+
+- :Idea: is an example of an :Order:. There are 10:
+  - `Show a QR code for every short link.`
+  - `Make it look like an old computer terminal.`
+  - `Show the last five short links below the form.`
+  - `Celebrate every new short link with confetti.`
+  - `Add a switch between dark and light.`
+  - `Translate Shortee into Spanish.`
+  - `Greet me by my name and the time of day.`
+  - `Let me shorten several links at once.`
+  - `Let me choose my own short link.`
+  - `Write everything the way a pirate would say it.`
+
+***implementation reqs***
+
+- :Implementation: is in TypeScript (strict mode), run on Node.js 22, managed with pnpm, and has no runtime dependencies.
+
+- Source code lives under `src/`; `pnpm build` compiles it with `tsc` to `dist/`, and `node dist/server.js` starts :OrderDesk:.
+
+- :OrderDesk: uses `node:http`. Pages are HTML from TypeScript template strings, with every inserted value HTML-escaped.
+
+- The CSS is one `<style>` element in each page, and the script of the form is one `<script>` element; the `Content-Security-Policy` allows them by their SHA-256 hashes, without `'unsafe-inline'`.
+
+- The pages are related to Shortee but obviously another place: Shortee is black with lime, they are light with black.
+  - Background `#fafafa`, text `#090909`, secondary text `#52525b`, errors `#b91c1c`, the font Inter if the device has it, otherwise the system font. There is no dark mode.
+  - At the top edge of every page is a construction ribbon, 8 px high and as wide as the window: diagonal stripes at 45 degrees, in turn black `#090909` and lime `#e0ff6e`, each 12 px wide. It scrolls with the page.
+  - The header and the content are centered, at most 640 px wide, with 16 px on both sides. `Shortee factory` in the header is bold, 20 px.
+  - Input fields are white with a 1 px border `#090909`. The main button is `#e0ff6e` with black text and a 1 px border `#090909`, below the field at the right.
+  - On a phone, 375 px wide, nothing scrolls sideways.
+
+- `package.json` has the dev dependency `jsdom`, for the tests.
+
+- An :Order: is never logged.
+
+- :UnitTests: use Vitest and sit next to the code they test as `*.test.ts`.
+
+- :UnitTests: are executed via the run script [test_scripts/run_unittests_node.sh](test_scripts/run_unittests_node.sh).
+
+***test reqs***
+
+- :ConformanceTests: are `*.test.ts` files run with Vitest. Each starts :OrderDesk: with `node dist/server.js` in the working directory of the test run, on a free port, and stops it at the end.
+
+- :ConformanceTests: send the header `Shortee-User: %C5%BDiga%20Novak`, unless the scenario says otherwise, and must not access the internet.
+
+- :ConformanceTests: that need the script of a page run the page in `jsdom`.
+
+- :ConformanceTests: are executed via the run script [test_scripts/run_conformance_tests_node.sh](test_scripts/run_conformance_tests_node.sh).
+
+***functional specs***
+
+# order-form
+`GET /_/factory` is a page with a form where a user writes an :Order:.
+- The title is `Shortee factory`. The header has the link `Shortee factory` to `/_/factory` on the left, and :UserName: and the button `log out` on the right, in 14 px `#52525b` text, the button underlined.
+- `log out` sends `POST /_/logout`, which the server in front of :OrderDesk: answers.
+- A :UserName: that does not fit on the line is cut off with an ellipsis; `log out` always shows whole.
+- The level-1 heading is `What would you like to change in Shortee?`
+- The form has one text area (`order`, required, at most 2000 characters) without a placeholder, and the button `Order it`, sent to `POST /_/factory`.
+- At the bottom is the link `back to Shortee` to `/`.
+- A request without a :UserName:, or with one that cannot be decoded, gets HTTP 403 with the text `Not logged in.`
+- Any other path, and any method other than `GET` and `POST`, gets HTTP 404 with the text `Page not found.`
+- Responses are not cached, cannot be shown in a frame, and allow only their own scripts and styles.
+
+# show-order
+`POST /_/factory` with the field `order` answers with a page that shows the :Order: as the user wrote it, with its line breaks, under the level-1 heading `Your order`. It is not stored or sent anywhere.
+- The header and the link `back to Shortee` are the same as on the form.
+- Below the :Order: is the button `change order`.
+- An empty `order`, also one of only whitespace, gets HTTP 400: the form with the message `Describe what you would like to change.`
+- A longer one than an :Order: can be gets HTTP 400: the form with what was entered and the message `Use at most 2000 characters.`
+- A request body of more than 100 kB gets HTTP 413 with the text `The order is too long.`
+
+# change-order
+`change order` opens the form again with the :Order: in the text area: it sends `POST /_/factory` with the :Order: in `order` and `edit=1`, and the response is HTTP 200.
+
+# use-idea
+Below the text area, on the left, are the text `For example:` and 3 different :Idea: texts, picked at random at each request. One click on an :Idea: puts it in the text area.
+- Each :Idea: is an underlined button on a line of its own, in 14 px `#52525b` text. The first line starts at the height of `Order it`; a long :Idea: wraps.
+- Another click on a different :Idea: replaces the text. Nothing is sent.
+- The focus does not move to the text area, so that no keyboard covers the :Idea: texts on a phone.
+- When the text area has any other text than one of these 3 :Idea: texts, they and `For example:` are hidden. They are shown again when it is empty.
+- It is the same on every device.
+- Without scripts they are not shown, and the form works.
