@@ -16,7 +16,7 @@
 // Prints `round=<n>`, `revision=<n>` and `approved=<commit>` (the last commit a developer approved, if any) for
 // $GITHUB_OUTPUT. Environment: GH_TOKEN, GITHUB_REPOSITORY, DEVELOPERS (their GitHub usernames, by commas).
 import { writeFileSync } from 'node:fs';
-import { isIn, same, turnOf } from './turn.mjs';
+import { isIn, orderDeskIn, same, turnOf } from './turn.mjs';
 
 export const ROUND_MARKER = '<!-- factory-round';
 
@@ -72,7 +72,7 @@ async function main() {
   const issueComments = (await all(`/issues/${issueNumber}/comments`)).filter((c) => c.created_at >= pull.created_at);
   const events = await all(`/issues/${issueNumber}/events`);
   const developers = (process.env.DEVELOPERS ?? '').split(',');
-  const { starter } = turnOf(events, developers);
+  const { starter } = turnOf(events, developers, orderDeskIn(process.env));
 
   const who = async (user) => {
     if (!user || user.type === 'Bot') return null;

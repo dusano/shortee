@@ -12,7 +12,7 @@ import { addedLines, askForReview, marks } from './draft-review.mjs';
 import { comment } from './hand-over.mjs';
 import { LABELS } from './labels.mjs';
 import { approvedCommit } from './pull-request.mjs';
-import { BUILD, developersIn, NEEDS_DEVELOPER, turnOf } from './turn.mjs';
+import { BUILD, developersIn, NEEDS_DEVELOPER, orderDeskIn, turnOf } from './turn.mjs';
 
 const GATE = path.join(path.dirname(fileURLToPath(import.meta.url)), 'gate.mjs');
 const SHA = 'a'.repeat(40);
@@ -54,9 +54,9 @@ function gate(t, name, event, world = {}) {
   writeFileSync(path.join(dir, 'log'), '');
   const run = spawnSync('node', ['--import', pathToFileURL(path.join(dir, 'mock.mjs')).href, GATE], {
     encoding: 'utf8',
-    env: { ...process.env, GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 'x', FACTORY_DEVELOPER: 'dev', GITHUB_EVENT_NAME: name, GITHUB_EVENT_PATH: path.join(dir, 'event.json'), GITHUB_OUTPUT: path.join(dir, 'out') },
+    env: { ...process.env, GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 'x', FACTORY_DEVELOPER: 'dev', ORDER_DESK_APP: world.orderDesk ?? '', GITHUB_EVENT_NAME: name, GITHUB_EVENT_PATH: path.join(dir, 'event.json'), GITHUB_OUTPUT: path.join(dir, 'out') },
   });
-  assert.equal(run.status, 0, run.stderr + run.stdout);
+  assert.equal(run.status, world.fails ? 1 : 0, run.stderr + run.stdout);
   const out = Object.fromEntries(readFileSync(path.join(dir, 'out'), 'utf8').trim().split('\n').map((l) => l.split(/=(.*)/s).slice(0, 2)));
   return { out, log: readFileSync(path.join(dir, 'log'), 'utf8') };
 }
@@ -152,6 +152,43 @@ test('with the developer: the developer starts the factory, which gives the issu
   assert.match(start.log, /^DELETE \/issues\/65\/labels\/factory%3Aneeds-developer \n$/);
   const ship = gate(t, 'issues', labelEvent('dev', 'factory:ship', [BUILD, NEEDS_DEVELOPER]), { events: [...APPROVED, add('dev', NEEDS_DEVELOPER)], roles: ROLES });
   assert.equal(ship.out.mode, 'ship');
+});
+
+const DESK = { login: 'desk[bot]', type: 'Bot' };
+const order = (name, sender = DESK.login, author = DESK.login) => {
+  const event = labelEvent(sender, name, [BUILD, name]);
+  return { ...event, issue: { ...event.issue, user: { login: author } } };
+};
+const ORDERED = [{ event: 'labeled', label: { name: BUILD }, actor: DESK, created_at: '2026-01-01' }];
+
+test('the order desk starts the factory on its own issues, and is the only bot that can', (t) => {
+  const world = { events: ORDERED, roles: { ...ROLES, 'desk%5Bbot%5D': 'none' }, orderDesk: 'desk', pulls: false };
+  const { out, log } = gate(t, 'issues', order(BUILD), world);
+  assert.deepEqual([out.go, out.mode, out.issue], ['true', 'issue', '65']);
+  assert.equal(log, '');
+  for (const [event, other] of [
+    [order(BUILD), { orderDesk: '' }], // not set up
+    [order(BUILD), { orderDesk: 'other' }],
+    [order(BUILD, DESK.login, 'eva'), {}], // the issue of someone else
+    [order(BUILD, 'eve'), {}], // not the order desk
+  ]) {
+    const refused = gate(t, 'issues', event, { ...world, roles: { ...world.roles, 'desk%5Bbot%5D': 'none', eve: 'read' }, ...other, fails: true });
+    assert.notEqual(refused.out.go, 'true');
+  }
+});
+
+test('a developer ships an order', (t) => {
+  const world = { events: ORDERED, roles: ROLES, orderDesk: 'desk' };
+  assert.equal(gate(t, 'issues', order('factory:ship', 'dev'), world).out.mode, 'ship');
+  assert.match(gate(t, 'issues', order('factory:ship', 'tia'), world).log, /Only the issue author \(desk\[bot\]\)/);
+});
+
+test('turnOf and orderDeskIn: the order desk is a starter, other bots are not', () => {
+  assert.deepEqual(turnOf(ORDERED, ['dev'], 'desk[bot]'), { withDeveloper: false, starter: 'desk[bot]', startedAt: '2026-01-01' });
+  assert.equal(turnOf(ORDERED, ['dev']).starter, '');
+  assert.equal(turnOf([...ORDERED, add('bot', BUILD, '2026-02-02')], ['dev'], 'desk[bot]').startedAt, '2026-01-01');
+  for (const ORDER_DESK_APP of ['desk', ' desk ', '@desk', 'desk[bot]']) assert.equal(orderDeskIn({ ORDER_DESK_APP }), 'desk[bot]');
+  for (const ORDER_DESK_APP of [undefined, '', ' ']) assert.equal(orderDeskIn({ ORDER_DESK_APP }), '');
 });
 
 test('given back: the author, the starter and the developer ship, nobody else', (t) => {

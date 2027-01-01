@@ -127,7 +127,7 @@ Below the text area, on the left, are the text `For example:` and 3 different :I
 - Without scripts they are not shown, and the form works.
 
 # place-order
-`POST /_/factory` with the field `order` creates an :Order: of the user with this :OrderText:, and redirects (HTTP 303) to `/_/factory`. The issue gets no labels, and neither :UserName: nor anything else about the user except the :UserId:.
+`POST /_/factory` with the field `order` creates an :Order: of the user with this :OrderText:, and redirects (HTTP 303) to `/_/factory`. The issue gets the label `factory:build`, which starts the factory, and neither :UserName: nor anything else about the user except the :UserId:.
 - An empty `order`, also one of only whitespace, gets HTTP 400: the form with the message `Describe what you would like to change.`
 - A longer one than an :OrderText: can be gets HTTP 400: the form with what was entered and the message `Use at most 2000 characters.`
 - When GitHub fails, the response is HTTP 502: the form with what was entered and the message `Your order could not be sent. Try again.`
@@ -157,3 +157,7 @@ The :Order: items of the user that are `done` or `cancelled` are listed, the new
 # issue-link
 `Order #<number>` of every :Order: in the list, also one that is `done` or `cancelled`, is a link to its `url`, followed by the GitHub icon as a part of the link. It opens in a new tab.
 - For screen readers, the link is `Order #<number> on GitHub`.
+
+# order-limit
+A user can place at most 20 :Order: items in 24 hours, `cancelled` and `done` ones included. Each one counts from the time its issue was created.
+- One more creates nothing. The response to `POST /_/factory` is HTTP 429: the form with what was entered and the message `You placed 20 orders in the last 24 hours. Try again later.`

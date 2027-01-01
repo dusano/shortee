@@ -9,9 +9,9 @@
 //
 // Usage: node issue.mjs <issue number> <output file>
 // Prints `round=<n>` for $GITHUB_OUTPUT. Environment: GH_TOKEN, GITHUB_REPOSITORY, DEVELOPERS (their GitHub usernames,
-// separated by commas).
+// separated by commas), ORDER_DESK_APP.
 import { writeFileSync } from 'node:fs';
-import { isIn, same, turnOf } from './turn.mjs';
+import { isIn, orderDeskIn, same, turnOf } from './turn.mjs';
 
 const [number, outFile] = process.argv.slice(2);
 const { GH_TOKEN, GITHUB_REPOSITORY } = process.env;
@@ -39,7 +39,7 @@ const issue = await api(`/issues/${number}`);
 const comments = await all(`/issues/${number}/comments`);
 const events = await all(`/issues/${number}/events`);
 
-const { starter, startedAt } = turnOf(events, developers);
+const { starter, startedAt } = turnOf(events, developers, orderDeskIn(process.env));
 
 const roleOf = (login) => {
   const roles = [];

@@ -5,6 +5,7 @@
 # `factory:build`, and becomes its starter. The factory reads the comments of the issue author, of the starter and of the
 # developers, the people with write access. While the issue has the label `factory:needs-developer`, only a developer can use
 # the factory on it, and only they (or the factory) can remove that label (.github/factory/turn.mjs).
+# The order desk also starts it, on the issues that it creates from the orders of users (the GitHub App in ORDER_DESK_APP).
 # A person who can add labels and opens an issue without `factory:build` gets a comment that says how to start it; anyone
 # else gets one that says how to get access.
 # .github/factory/gate.mjs has the rules.
@@ -84,6 +85,8 @@ env:
   MAX_REVISION_ROUNDS: 5
   # The developer whom the factory assigns an issue that it hands over, and asks for a review; not set: the first admin (.github/factory/developer.mjs).
   FACTORY_DEVELOPER: ${{ vars.FACTORY_DEVELOPER }}
+  # The GitHub App of the order desk, the only bot that can start the factory (.github/factory/turn.mjs).
+  ORDER_DESK_APP: ${{ vars.ORDER_DESK_APP }}
 
 jobs:
   # A person opens an issue without factory:build: tell them how to start the factory, or how to get access to it.

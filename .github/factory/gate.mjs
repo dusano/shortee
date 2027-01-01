@@ -1,7 +1,8 @@
 // The gate of factory-issue: decides whether an event starts a factory run, and which kind.
 //
 // - The label factory:build on an issue, added by a person who can add labels (the role triage or higher): a run on the
-//   issue. That person is the starter.
+//   issue. That person is the starter. The order desk (the GitHub App in ORDER_DESK_APP) can add it too, to an issue that it
+//   created from the order of a user; no other bot can.
 // - The label factory:ship on an issue: the factory merges its pull request and deploys it. The issue author, the starter
 //   and the developers can ship; for anyone else, or when there is nothing to ship, the factory removes the label and says
 //   why.
@@ -21,13 +22,13 @@
 //
 // Usage: node gate.mjs   (in a step of the job gate)
 // Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_EVENT_NAME, GITHUB_EVENT_PATH, GITHUB_OUTPUT, MAX_REVISION_ROUNDS,
-// FACTORY_DEVELOPER.
+// FACTORY_DEVELOPER, ORDER_DESK_APP.
 import { appendFileSync, readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { assignDeveloper } from './developer.mjs';
 import { handOver, howToApprove } from './hand-over.mjs';
 import { LABELS } from './labels.mjs';
-import { developersIn, isIn, same, turnOf } from './turn.mjs';
+import { developersIn, isIn, orderDeskIn, same, turnOf } from './turn.mjs';
 
 export const ROLES_THAT_CAN_LABEL = ['admin', 'maintain', 'write', 'triage'];
 export const ROUND_MARKER = '<!-- factory-round';
@@ -107,9 +108,10 @@ async function main() {
     finish();
   };
 
+  const orderDesk = orderDeskIn(env);
   const developers = developersIn(await all('/collaborators'));
   out.developers = developers.join(',');
-  const turn = async (number) => turnOf(await all(`/issues/${number}/events`), developers);
+  const turn = async (number) => turnOf(await all(`/issues/${number}/events`), developers, orderDesk);
   const addLabel = (number, name) => request(`/issues/${number}/labels`, { method: 'POST', body: JSON.stringify({ labels: [name] }) });
   const removeLabel = (number, name) => request(`/issues/${number}/labels/${encodeURIComponent(name)}`, { method: 'DELETE' }).catch(() => {});
 
@@ -138,9 +140,10 @@ async function main() {
     };
 
     if (label === LABELS.build.name) {
-      const role = await roleOf(actor);
+      const isOrder = same(orderDesk, actor) && same(orderDesk, issue.user.login);
+      const role = isOrder ? 'the order desk' : await roleOf(actor);
       console.log(`${actor}: ${role}`);
-      if (!ROLES_THAT_CAN_LABEL.includes(role)) {
+      if (!isOrder && !ROLES_THAT_CAN_LABEL.includes(role)) {
         console.log(`::error::${actor} cannot start the factory on this issue.`);
         process.exit(1);
       }

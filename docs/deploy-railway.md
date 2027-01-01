@@ -176,7 +176,13 @@ is a third service in the same project. Without it, `/_/factory` answers that it
       | `GITHUB_APP_ID` | the App ID |
       | `GITHUB_APP_PRIVATE_KEY` | the key as one line; `base64 -i <file>.pem \| tr -d '\n' \| pbcopy` copies it on a Mac |
 
-   5. Delete the `.pem` file. If the key is lost or leaks, generate a new one on the page of the app and delete the old one.
+   5. Let the factory start on the orders. `<name>` is the one in the address of the app, `github.com/apps/<name>`:
+
+      ```sh
+      gh variable set ORDER_DESK_APP -R <owner>/<repo> --body <name>
+      ```
+
+   6. Delete the `.pem` file. If the key is lost or leaks, generate a new one on the page of the app and delete the old one.
 
 The workflow checks that Railway runs the new version and that the public address answers. It cannot open `/_/factory`,
 which needs a login: open it yourself after the first deployment.
