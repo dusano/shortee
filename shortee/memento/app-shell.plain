@@ -21,3 +21,9 @@ Every page has a header and the page content.
 
 # page-not-found
 A request for a path that matches no page returns HTTP 404 and shows an error :Alert: `Page not found` in the page layout.
+
+# user-email
+When the request has the header `Shortee-User`, every page shows the email in it at the right edge of the header, on the same line as the link :AppTitle:, in 14 px `#a1a1aa` text.
+- The value of `Shortee-User` is percent-encoded as UTF-8, e.g. `j%C3%B6rg@example.com` is shown as `jörg@example.com`. A value that cannot be decoded is ignored.
+- An email that does not fit on the line is cut off with an ellipsis.
+- A page with an email has `Cache-Control: private, no-cache`.

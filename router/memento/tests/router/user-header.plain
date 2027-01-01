@@ -1,0 +1,26 @@
+---
+module: router
+func_id: user-header
+---
+
+***conformance tests***
+
+# email-reaches-shortee
+After `visitor@example.com` logs in with their :LoginLink:, `GET /` and `POST /` with the `shortee_user` they got reach :Shortee: with `Shortee-User: visitor@example.com` and without `shortee_user`.
+
+# email-is-encoded
+For the :User: `jörg+1@example.com`, `GET /` reaches :Shortee: with `Shortee-User: j%C3%B6rg+1@example.com`.
+
+# not-logged-in
+`GET /` without a cookie reaches :Shortee: without `Shortee-User`.
+
+***acceptance tests***
+
+# header-from-client
+`GET /` with the header `Shortee-User: eve@example.com` reaches :Shortee: without `Shortee-User`; with the `shortee_user` of `visitor@example.com` as well, it arrives with only `visitor@example.com` in it.
+
+# removed-user
+After the :User: is removed, `GET /` with their `shortee_user` reaches :Shortee: without `Shortee-User`.
+
+# unknown-code
+`GET /` with a `shortee_user` that is no `code` reaches :Shortee: without `Shortee-User`.
