@@ -7,15 +7,15 @@ func_id: result-urls
 
 # old-and-new-url
 After creating a short URL for `https://example.com/abc`, the page shows:
-- a level-2 heading `Shortened URL Result`
-- a level-3 heading `Old URL` and a link with text and href `https://example.com/abc`, followed by `23 characters`
-- a level-3 heading `New URL` and a link whose text and href are :BaseUrl:, `/`, and 10 letters or digits, followed by `<n> characters`, where `<n>` is the length of that URL
+- a level-2 heading `Resultado de la URL acortada`
+- a level-3 heading `URL original` and a link with text and href `https://example.com/abc`, followed by `23 caracteres`
+- a level-3 heading `URL nueva` and a link whose text and href are :BaseUrl:, `/`, and 10 letters or digits, followed by `<n> caracteres`, where `<n>` is the length of that URL
 - both links have `target="_blank"` and `rel="noopener noreferrer"`
 
 # trimmed-url
-After creating a short URL for `  https://example.com/abc  `, the `Old URL` link has text and href `https://example.com/abc`.
+After creating a short URL for `  https://example.com/abc  `, the `URL original` link has text and href `https://example.com/abc`.
 
 # copy-button
-After creating a short URL, the `New URL` entry has a button `Copy`.
+After creating a short URL, the `URL nueva` entry has a button `Copiar`.
 
 ***acceptance tests***

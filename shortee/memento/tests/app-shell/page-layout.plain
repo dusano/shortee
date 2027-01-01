@@ -9,14 +9,14 @@ func_id: page-layout
 On `GET /`, the header has a link `Shortee` with `href="/"`.
 
 # html-lang
-On `GET /`, the `<html>` element has `lang="en"`.
+On `GET /`, the `<html>` element has `lang="es"`.
 
 # hero-content
 `GET /` returns HTTP 200 and a page that shows:
 - a level-1 heading `Shortee`
-- the text `Shortee is an open source URL shortener demo.`
+- the text `Shortee es una demo de un acortador de URL de código abierto.`
 
 # footer-disclaimer
-On `GET /`, the page has one `<footer>`, after all other page content, with the text `Shortee is for demo purposes only.`.
+On `GET /`, the page has one `<footer>`, after all other page content, with the text `Shortee es solo para fines de demostración.`.
 
 ***acceptance tests***
