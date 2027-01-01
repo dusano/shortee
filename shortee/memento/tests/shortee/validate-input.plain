@@ -20,6 +20,10 @@ Submitting :ShortenForm: with URL `http:example.com` shows `URL does not have a 
 - The URL textbox has `aria-invalid="true"` and still holds `http:example.com`.
 - `Your new URL has been created successfully!` is not shown.
 
+# bad-url-keeps-alias
+Submitting :ShortenForm: with URL `not a url` and alias `kept-alias` shows `URL does not have a valid format` under the URL field.
+- The `Custom alias` textbox still holds `kept-alias` and does not have `aria-invalid="true"`.
+
 # http-accepted
 Submitting :ShortenForm: with URL `http://example.com/plain` shows `Your new URL has been created successfully!`.
 

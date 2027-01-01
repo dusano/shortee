@@ -1,0 +1,31 @@
+---
+module: shortee
+func_id: validate-alias
+---
+
+***conformance tests***
+
+# alias-bad-format
+Submitting :ShortenForm: with URL `https://example.com/format` and each of the aliases `my alias`, `my_alias`, `a/b`, `žiga`, `https://example.com/abc` and 51 times `y` shows `Alias does not have a valid format` under the alias field.
+- The `Custom alias` textbox has `aria-invalid="true"` and still holds the submitted alias.
+- The URL textbox still holds `https://example.com/format` and does not have `aria-invalid="true"`.
+- `Your new URL has been created successfully!` is not shown.
+
+# alias-taken
+After creating a short URL for `https://example.com/first-owner` with the alias `taken-alias`, submitting :ShortenForm: with URL `https://example.com/second-owner` and alias `taken-alias` shows `Alias is already taken` under the alias field.
+- The `Custom alias` textbox has `aria-invalid="true"` and still holds `taken-alias`.
+- The URL textbox still holds `https://example.com/second-owner`.
+- `Your new URL has been created successfully!` is not shown.
+- `GET /taken-alias`, without following redirects, still returns HTTP 308 with `Location` `https://example.com/first-owner`.
+
+# alias-taken-same-url
+After creating a short URL for `https://example.com/same` with the alias `same-alias`, submitting the same URL and alias again shows `Alias is already taken` under the alias field.
+
+# rejected-alias-not-stored
+After submitting :ShortenForm: with URL `not a url` and alias `not-stored`, `GET /not-stored` returns HTTP 404.
+
+# both-fields-invalid
+Submitting :ShortenForm: with URL `not a url` and alias `bad alias` shows `URL does not have a valid format` under the URL field and `Alias does not have a valid format` under the alias field.
+- Both textboxes have `aria-invalid="true"` and still hold the submitted values.
+
+***acceptance tests***
