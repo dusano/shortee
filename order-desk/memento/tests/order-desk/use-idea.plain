@@ -1,0 +1,29 @@
+---
+module: order-desk
+func_id: use-idea
+---
+
+***conformance tests***
+
+# shows-ideas
+On `GET /_/factory`, `For example:` and 3 different ones of the 10 :Idea: texts are shown below the empty text area.
+
+# picks-at-random
+In 100 requests of `GET /_/factory`, all 10 :Idea: texts are shown.
+
+# click-takes-idea
+One click on the second :Idea: puts it in the text area. The form is not sent, the focus is not in the text area, and all 3 :Idea: texts are still shown.
+
+# another-idea
+A click on the first :Idea: and then on the third one leaves only the third one in the text area.
+
+# back-to-empty
+After the user types `Hi` and deletes it, the same 3 :Idea: texts are shown again.
+
+***acceptance tests***
+
+# hidden-with-own-text
+When the user types `Hi`, or adds ` Please.` to an :Idea: they took, `For example:` and the :Idea: texts are hidden.
+
+# change-order-has-text
+On the form that `change order` opens for the :Order: `Hi`, `For example:` and the :Idea: texts are hidden.

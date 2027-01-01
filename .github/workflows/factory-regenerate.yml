@@ -17,8 +17,8 @@
 # It runs only from the workflow factory-issue, for the pull request of an issue with the label `factory:build`: every
 # step of the factory starts from such an issue. (And from shortee-reset, which regenerates the memento of the main
 # branch for the baseline of production, with no pull request and no issue.) The repository also changes without the factory (pull requests of
-# developers, changes to the factory itself), and those are not regenerated. The exception is the router:
-# router-production calls it with the memento of the router in `spec`.
+# developers, changes to the factory itself), and those are not regenerated. The exceptions are the router and the
+# order desk: router-production and order-desk-production call it with their mementos in `spec`.
 name: factory-regenerate
 
 on:

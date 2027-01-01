@@ -21,8 +21,8 @@
 # and joins them into one tag for both platforms.
 #
 # It runs only from the workflow factory-issue, after a successful regeneration. (And from shortee-reset, for the
-# image of the baseline of production, and from router-production, for the image of the router: with no pull request and
-# no issue, it only builds and pushes the image.)
+# image of the baseline of production, and from router-production and order-desk-production, for the images of the router
+# and the order desk: with no pull request and no issue, it only builds and pushes the image.)
 name: factory-preview
 
 on:

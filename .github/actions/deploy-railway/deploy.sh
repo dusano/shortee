@@ -32,7 +32,7 @@ else
   service=""
 fi
 if [ -z "$service" ]; then
-  echo "::error::No Railway service '${SERVICE:-}' in the project $(jq -r .projectToken.project.name <<<"$token"); it has: $(jq -r 'map(.name) | join(", ") | if . == "" then "none" else . end' <<<"$services"). Set PRODUCTION_SERVICE (for the router, ROUTER_SERVICE) to its name."
+  echo "::error::No Railway service '${SERVICE:-}' in the project $(jq -r .projectToken.project.name <<<"$token"); it has: $(jq -r 'map(.name) | join(", ") | if . == "" then "none" else . end' <<<"$services"). Set PRODUCTION_SERVICE (for the router, ROUTER_SERVICE; for the order desk, ORDER_DESK_SERVICE) to its name."
   exit 1
 fi
 echo "Service $SERVICE in $(jq -r '"\(.projectToken.project.name) (\(.projectToken.environment.name))"' <<<"$token")"
