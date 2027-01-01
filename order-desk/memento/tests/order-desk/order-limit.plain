@@ -1,0 +1,17 @@
+---
+module: order-desk
+func_id: order-limit
+---
+
+***conformance tests***
+
+# twentieth-order
+With 19 cancelled :Order: items from the last 24 hours, `POST /_/factory` with an `order` returns HTTP 303, and GitHub has a new issue.
+
+# older-orders
+With 25 :Order: items that are `done`, created 25 hours ago, `POST /_/factory` with an `order` returns HTTP 303, and GitHub has a new issue.
+
+***acceptance tests***
+
+# one-too-many
+With 10 cancelled :Order: items and 10 that are `done` from the last 24 hours, `POST /_/factory` with the `order` `One more` gets HTTP 429: the form with `One more` in the text area and `You placed 20 orders in the last 24 hours. Try again later.` No issue is created, and `other0000001` can still order.

@@ -117,7 +117,7 @@ pull request has conflicts with the main branch, resolve them before you approve
 
 | Label | Who adds it | What it does |
 |---|---|---|
-| `factory:build` | a person with the role Triage or higher | starts the factory on the issue; that person is the starter |
+| `factory:build` | a person with the role Triage or higher, or [the order desk](#the-order-desk) on an issue it created | starts the factory on the issue; whoever adds it is the starter |
 | `factory:ship` | the issue author, the starter or a developer | merges the factory's pull request and deploys it; the factory removes it from anyone else, and says why |
 | `factory:needs-answers` | the factory | the factory waits for answers to its questions |
 | `factory:needs-developer` | the factory, or a developer | [only developers can use the factory on the issue](#whose-turn-it-is), until one of them removes the label |
@@ -186,8 +186,9 @@ A fork needs no router. For one, see [docs/deploy-railway.md](docs/deploy-railwa
 Users who are logged in to [shortee.me](https://shortee.me) order changes to Shortee at `/_/factory`. These pages are the
 order desk, with a memento of its own in [`order-desk/memento/`](order-desk/memento/order-desk.plain). It belongs to the
 factory, not to Shortee: an order never changes it, only developers do, with a pull request. Each order becomes an
-issue of this repository, and a user has one open order at a time. The issues get no `factory:build`, so nothing is built
-from them yet.
+issue of this repository with the label `factory:build`, so the factory starts on it at once and makes a preview. Putting it
+live still takes `factory:ship` by a developer, and changes the app for everyone. A user has one open order at a time, and
+can place 20 in 24 hours.
 
 It is deployed like the router, by
 [`order-desk-production`](.github/workflows/order-desk-production.yml), as the image
@@ -238,6 +239,7 @@ Optional settings:
 | `PRODUCTION_URL` | variable | The address of production, for example `https://shortee.io`; the service's domain if not set. |
 | `ROUTER_SERVICE` | variable | The name of the Railway service of [the router](#the-router); without it, no router is deployed. |
 | `ORDER_DESK_SERVICE` | variable | The name of the Railway service of [the order desk](#the-order-desk); without it, no order desk is deployed. |
+| `ORDER_DESK_APP` | variable | The name of the GitHub App of [the order desk](#the-order-desk), as in `github.com/apps/<name>`; without it, the factory does not start on orders. |
 
 [`factory.yaml`](factory.yaml) names the top module and the versions of Node.js, pnpm, rs-toolkit and Claude Code
 that the factory runs with.
@@ -274,7 +276,8 @@ production, every time (about 10 minutes). Try the app afterwards; if something 
 
 - **Who can start it:** only users with the role Triage or higher can add labels, so only they can start the factory
   with `factory:build`, and only the issue author, the starter and developers (people with write access) can ship with
-  `factory:ship`. Only the comments of these people, on the issue and on its pull request,
+  `factory:ship`. The order desk, if you have one, starts it too, on the orders of users who are logged in: 20 in 24 hours
+  for each user. Only the comments of these people, on the issue and on its pull request,
   reach Claude Code, and only those of someone [whose turn it is](#whose-turn-it-is) start a revision round. While the issue is with a developer, only developers can do any of this.
 - **What Triage users can do:** start, steer and ship through the factory; nothing else (no push, no merge from
   GitHub, no workflows, no secrets).

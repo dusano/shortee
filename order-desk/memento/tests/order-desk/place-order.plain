@@ -6,7 +6,7 @@ func_id: place-order
 ***conformance tests***
 
 # creates-issue
-`POST /_/factory` with the `order` `Make the button blue.` returns HTTP 303 to `/_/factory`. GitHub has one new open issue with the title `Make the button blue.`, without labels, and the body: the line `<!-- Shortee order, user ziga00000001 -->`, the line ```` ```text ````, `Make the button blue.`, and the line ```` ``` ````. `Žiga` is nowhere in it.
+`POST /_/factory` with the `order` `Make the button blue.` returns HTTP 303 to `/_/factory`. GitHub has one new open issue with the title `Make the button blue.`, only the label `factory:build`, and the body: the line `<!-- Shortee order, user ziga00000001 -->`, the line ```` ```text ````, `Make the button blue.`, and the line ```` ``` ````. `Žiga` is nowhere in it.
 
 # keeps-line-breaks
 For the `order` ` First line`, CRLF, CRLF, `Žiga 🙂 ` the title is `First line`, and the code block has `First line`, an empty line and `Žiga 🙂`, without the whitespace around them.
