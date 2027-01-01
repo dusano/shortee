@@ -93,8 +93,10 @@ The next merge of a factory pull request deploys it. To stop deploying, remove t
 Optional: the [router](../router/memento/router.plain) takes the requests to the public address and passes them to the
 app. It is a second service in the same project, and the same token deploys it.
 
-1. **Create the service** in the project from any public image, with no volume. Its variables are `PORT` (`8080`) and
-   `SHORTEE_URL`, the private address of the app's service, for example `http://shortee.railway.internal:8080`.
+1. **Create the service** in the project from any public image. Its variables are `PORT` (`8080`), `RAILWAY_RUN_UID` (`0`, as
+   for the app) and `SHORTEE_URL`, the private address of the app's service, for example
+   `http://shortee.railway.internal:8080`. Attach a **volume** with the mount path `/data`: the router keeps its users
+   there, in the file `users.jsonl`. Without the volume, nothing is deployed. Turn on its backups too.
 2. **Move the public domain** from the app's service to the router, once the router runs.
 3. **Name both services:**
 
@@ -121,7 +123,23 @@ answers that it is not set up, and everything else works.
    | `PUBLIC_URL` | the public address, for example `https://shortee.me` |
    | `ADMIN_EMAILS` | the emails of the admins, separated by commas |
    | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | of the OAuth client |
-   | `SESSION_KEY` | a random key, for example from `openssl rand -hex 32`; a new one logs everyone out |
+   | `SESSION_KEY` | a random key, for example from `openssl rand -hex 32`; a new one logs the admins out |
+
+### Users and their login links
+
+On the admin page, an admin adds users by email. Each gets an email with a permanent link that logs them in. The emails
+are sent with [Resend](https://resend.com); without these settings a user is added, but gets no email.
+
+1. In Resend, add a domain, set the DNS records that it shows, and wait until it is verified. Leave click tracking off:
+   it would replace the login link in the email.
+2. Create an API key that may only send emails, and add these variables to the router's service in Railway:
+
+   | Variable | Value |
+   |---|---|
+   | `RESEND_API_KEY` | the API key |
+   | `EMAIL_FROM` | the sender, on the verified domain, for example `Shortee <hello@shortee.me>` |
+
+Anyone who has a login link can log in as its user. **Remove** on the admin page makes the link stop working for good.
 
 ## Security
 

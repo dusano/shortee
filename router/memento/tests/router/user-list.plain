@@ -1,0 +1,32 @@
+---
+module: router
+func_id: user-list
+---
+
+***conformance tests***
+
+# lists-users
+After adding `one@example.com` and then `two@example.com`, `GET /admin` shows both, `two@example.com` first, each with `never`. After a login of `one@example.com`, their row has a time such as `2027-01-01 10:15 UTC` instead.
+
+# no-users
+Before anyone is added, `GET /admin` has the text `No users yet.`
+
+# sends-again
+`POST /admin/users/send` with the email of a :User: sends the same email as before, with the same :LoginLink:, and the page says `Sent the link to visitor@example.com.`
+
+# removes
+After `POST /admin/users/remove` with the email of a :User:, the page says `Removed visitor@example.com.` and has no row for them. Their `code` is still in `users.jsonl`, and their email is not.
+
+# added-again
+A :User: who is removed and added again gets another :LoginLink:.
+
+***acceptance tests***
+
+# unknown-email
+`POST /admin/users/send` and `POST /admin/users/remove` with `nobody@example.com` get HTTP 404 with `nobody@example.com is not a user.`
+
+# hidden-from-others
+`GET /admin` from `eve@example.com`, who is not an admin, does not have the email of any :User:.
+
+# only-admins-change
+`POST /admin/users/remove` and `POST /admin/users/send` with the email of a :User: get HTTP 302 to `/admin/login` without a cookie, and HTTP 403 from `eve@example.com`. The :User: stays, and no email is sent.

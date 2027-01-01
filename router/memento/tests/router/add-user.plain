@@ -1,0 +1,41 @@
+---
+module: router
+func_id: add-user
+---
+
+***conformance tests***
+
+# adds-and-sends
+An admin sends ` Visitor@Example.com ` to `POST /admin/users`. The page says `Added visitor@example.com and sent the link.` Resend gets one request, with the bearer token `RESEND_API_KEY`, the sender `EMAIL_FROM`, the recipient `visitor@example.com`, the subject `Your link to Shortee`, and a text with `PUBLIC_URL`, `/` and 6 letters or digits.
+
+# form-is-on-page
+`GET /admin` after a login as an admin has a form to `/admin/users` with an input `email` and the button `Add user`.
+
+# users-survive-restart
+After :Router: starts again with the same `DATA_DIR`, an added :User: is still in the table and their :LoginLink: still logs in.
+
+# code-in-use-at-shortee
+When :Shortee: answers the first `GET /<code>` with HTTP 308 and the next one with HTTP 404, the :LoginLink: in the email has the second code.
+
+***acceptance tests***
+
+# not-an-email
+`visitor`, `a b@example.com` and an empty value get HTTP 400 with `This is not an email address.`, and Resend gets no request.
+
+# already-a-user
+Adding `visitor@example.com` and then `VISITOR@example.com` gets HTTP 409 with `visitor@example.com is already a user.`; the table has one row, and Resend got one request.
+
+# email-fails
+When Resend answers HTTP 500, the response is HTTP 502 with `Added visitor@example.com, but the email could not be sent.`, and the :User: is in the table. The same without `RESEND_API_KEY`.
+
+# no-free-code
+When :Shortee: answers every path with HTTP 200, the response is HTTP 502 with `No free link was found, so nobody was added.`, and the table has no rows.
+
+# not-stored
+When `DATA_DIR` is the path of a file, the response is HTTP 500 with `The change could not be stored.`, Resend gets no request, and `GET /` still returns the response of :Shortee:.
+
+# damaged-file-is-kept
+When `users.jsonl` holds the line `not json`, adding a :User: gets HTTP 500 with `The change could not be stored.`, and the file stays as it was.
+
+# only-admins-add
+`POST /admin/users` without a cookie gets HTTP 302 to `/admin/login`, and from `eve@example.com`, who is not an admin, HTTP 403. Nobody is added, and Resend gets no request.

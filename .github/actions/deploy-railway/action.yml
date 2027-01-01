@@ -5,9 +5,9 @@
 #   changes the image of the service and deploys it. Railway pulls the image from the registry, so the package must be
 #   public.
 # - A project token is limited to one environment of one project. The service is found by name in that project.
-# - The app keeps its links on a volume of the service, mounted at /data; without one, nothing is deployed. Railway never
+# - The app keeps its links, and the router its users, on a volume of the service, mounted at /data; without one, nothing is deployed. Railway never
 #   runs two deployments on one volume, so the app does not answer for a moment while it is replaced.
-# - A service that stores nothing, such as the router, is deployed with `volume: none`.
+# - A service that stores nothing is deployed with `volume: none`.
 name: Deploy to Railway
 description: Deploys an image to a Railway service and gives its address
 inputs:

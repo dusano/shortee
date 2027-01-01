@@ -1,5 +1,5 @@
 ---
-description: Router - passes requests to Shortee, and has an admin page.
+description: Router - passes requests to Shortee, logs users in, and has an admin page.
 ---
 
 ***definitions***
@@ -15,6 +15,20 @@ description: Router - passes requests to Shortee, and has an admin page.
   - `SESSION_KEY`: the key that signs :AdminSession:, at least 32 characters
 
 - :AdminSession: is the cookie `admin_session`. It holds the email of whoever logged in, is signed with HMAC-SHA256, and is valid for 8 hours.
+
+- :User: is someone who can log in with a link.
+  - `code`: 6 random characters, each one of `A`-`Z`, `a`-`z`, `0`-`9`; it never changes and is never given to another :User:
+  - `email`: in lower case, unique; empty once the :User: is removed
+  - `addedAt`: when the :User: was added
+  - `lastLoginAt`: when the :User: last logged in, `null` before the first time
+
+- :LoginLink: of a :User: is `PUBLIC_URL`, `/`, and its `code`, e.g. `https://shortee.me/q7Xk2Z`. It is permanent.
+
+- :UserCookie: is the cookie `shortee_user`. It holds the `code` of the :User: who logged in, and is valid for 365 days.
+
+- :EmailSettings: are the environment variables for sending email with Resend:
+  - `RESEND_API_KEY`: the key of the Resend account
+  - `EMAIL_FROM`: the sender, e.g. `Shortee <hello@shortee.me>`
 
 ***implementation reqs***
 
@@ -36,6 +50,14 @@ description: Router - passes requests to Shortee, and has an admin page.
 
 - The CSS of the admin pages is one `<style>` element in each page; the `Content-Security-Policy` allows it by its SHA-256 hash, without `'unsafe-inline'`.
 
+- :User: items are kept in the file `users.jsonl` in the directory that the environment variable `DATA_DIR` names (default `data` in the working directory), created when missing. It is UTF-8 text with one JSON object per line, each with exactly the fields of the example [resources/users.jsonl](resources/users.jsonl).
+
+- Each change writes the whole file under another name in the same directory, flushes it to disk and renames it to `users.jsonl`. A file that cannot be read is never overwritten.
+
+- Emails are sent with one `POST` to `https://api.resend.com/emails`, with `RESEND_API_KEY` as the bearer token and the JSON fields `from`, `to`, `subject` and `text`. Any status other than 2xx, and no answer within 10 seconds, is a failure. The environment variable `EMAIL_API_URL` replaces this address in tests.
+
+- The page `/_/me` has the colors of :Shortee:: background `#090909`, text `#fafafa`, links `#e0ff6e`. Its CSS is allowed in the same way as that of the admin pages.
+
 - Secrets, codes and tokens are never logged.
 
 - :UnitTests: use Vitest and sit next to the code they test as `*.test.ts`.
@@ -46,15 +68,15 @@ description: Router - passes requests to Shortee, and has an admin page.
 
 - :ConformanceTests: are `*.test.ts` files run with Vitest. Each starts :Router: with `node dist/server.js` in the working directory of the test run, on a free port, and stops it at the end.
 
-- :ConformanceTests: use a local HTTP server of their own as :Shortee: and as Google, and must not access the internet.
+- :ConformanceTests: use a local HTTP server of their own as :Shortee:, as Google and as Resend, a new `DATA_DIR` for each test, and must not access the internet.
 
 - :ConformanceTests: are executed via the run script [test_scripts/run_conformance_tests_node.sh](test_scripts/run_conformance_tests_node.sh).
 
 ***functional specs***
 
 # pass-requests
-:Router: passes every request to :Shortee: and answers with the response of :Shortee:, except requests to `/admin` and to paths that start with `/admin/`, which never reach :Shortee:.
-- The method, the path with its query, the headers and the body of the request stay the same, except that `Host` is the host of `SHORTEE_URL`.
+:Router: passes every request to :Shortee: and answers with the response of :Shortee:, except requests to the paths that :Router: answers itself, which never reach :Shortee:: `/admin`, paths that start with `/admin/`, `/_/me`, and the path of each :LoginLink:, also of a removed :User:.
+- The method, the path with its query, the headers and the body of the request stay the same, except that `Host` is the host of `SHORTEE_URL` and :UserCookie: is removed.
 - The status, the headers and the body of the response stay the same; a redirect is passed on, not followed.
 - Headers about a single connection, such as `Connection` and those it names, are not passed on in either direction; `Content-Length` always is, even when `Connection` names it.
 - When :Shortee: cannot be reached, the response is HTTP 502 with the text `Shortee is not available.`
@@ -79,3 +101,34 @@ An admin logs in with a Google account at `/admin/login`.
 # admin-bar
 Every HTML page under `/admin`, also an error page and the page after `Log out`, starts with a bar that holds the level-1 heading `Shortee admin`.
 - The title of these pages is `Shortee admin`.
+
+# add-user
+An admin adds a :User: on the page `GET /admin`, with a form that has the field `Email` (input `email`, type `email`, required) and the button `Add user`, and is sent to `POST /admin/users`. The :User: gets an email with their :LoginLink:.
+- The email has the sender `EMAIL_FROM`, the subject `Your link to Shortee`, and the text `Open this link to log in to Shortee:`, an empty line, the :LoginLink:, an empty line, and `The link is yours and always works. Anyone who has it can log in as you.`
+- Whitespace around the submitted email is removed.
+- A new `code` is used only when :Shortee: answers `GET /<code>` with HTTP 404; otherwise another one is tried, up to 10 times.
+- The response is the admin page with one of these messages:
+  - `Added <email> and sent the link.`
+  - `Added <email>, but the email could not be sent.`, with HTTP 502, also when one of :EmailSettings: is missing; the :User: stays
+  - `This is not an email address.`, with HTTP 400
+  - `<email> is already a user.`, with HTTP 409; no email is sent
+  - `No free link was found, so nobody was added.`, with HTTP 502, also when :Shortee: cannot be reached
+  - `The change could not be stored.`, with HTTP 500; nobody is added and no email is sent
+- A `POST` below `/admin/users` without a valid :AdminSession:, or from an account that is not an admin, is answered like `GET /admin` and changes nothing.
+
+# user-list
+The page `GET /admin` shows an admin a table of all :User: items that are not removed, the newest first, or the text `No users yet.`
+- The columns are `Email`, `Added` and `Last login`, with times such as `2027-01-01 10:15 UTC`, and `never` before the first login.
+- Each row has the button `Send link again`, sent to `POST /admin/users/send`, and the button `Remove`, sent to `POST /admin/users/remove`, each with the `email` of the row.
+- `Send link again` sends the same email as before, with the same :LoginLink:. The message is `Sent the link to <email>.`, or `The email could not be sent.` with HTTP 502.
+- `Remove` empties the `email` of the :User:; the `code` stays in the file. The message is `Removed <email>.`, or `The change could not be stored.` with HTTP 500. Adding the same email again makes a new :User: with a new `code`.
+- For an email that no :User: has, the message is `<email> is not a user.`, with HTTP 404.
+- The response to each button is the admin page with the message.
+
+# user-login
+Opening a :LoginLink: with `GET` logs the :User: in, every time: it sets :UserCookie: and `lastLoginAt`, and redirects (HTTP 302) to `/_/me`.
+- A login also succeeds when `lastLoginAt` cannot be stored.
+- `GET /_/me` is an HTML page with the text `You are logged in as <email>.` and a link `Open Shortee` to `/`. Without a valid :UserCookie: it has the text `You are not logged in.`, with HTTP 403.
+- Once a :User: is removed, their :LoginLink: gets HTTP 404 with the text `Page not found.`, and their :UserCookie: is not valid. Another method than `GET` on a :LoginLink: or on `/_/me` gets the same 404.
+- :UserCookie: is `HttpOnly`, `Secure` and `SameSite=Lax`, with the path `/`. It gives no access to `/admin`.
+- These responses are not cached, cannot be shown in a frame, and allow no scripts.

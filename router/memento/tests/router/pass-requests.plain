@@ -23,6 +23,9 @@ When :Shortee: answers with a gzip body and `Content-Encoding: gzip`, the respon
 # admin-paths-stay-in-router
 `GET /admin` and `GET /admin/other` do not reach :Shortee:; `GET /administrator` does.
 
+# user-cookie-stays-in-router
+`GET /` with the header `Cookie: a=1; shortee_user=q7Xk2Z; b=2` reaches :Shortee: with `Cookie: a=1; b=2`. With only `shortee_user=q7Xk2Z`, it arrives without a `Cookie` header.
+
 ***acceptance tests***
 
 # shortee-not-available
