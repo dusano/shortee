@@ -19,6 +19,7 @@ description: Router - passes requests to Shortee, logs users in, and has an admi
 - :User: is someone who can log in with a link.
   - `code`: 6 random characters, each one of `A`-`Z`, `a`-`z`, `0`-`9`; it never changes and is never given to another :User:
   - `email`: in lower case, unique; empty once the :User: is removed
+  - `name`: what the :User: entered as their name, as they typed it; empty before that and once the :User: is removed
   - `addedAt`: when the :User: was added
   - `lastLoginAt`: when the :User: last logged in, `null` before the first time
 
@@ -26,7 +27,7 @@ description: Router - passes requests to Shortee, logs users in, and has an admi
 
 - :UserCookie: is the cookie `shortee_user`. It holds the `code` of the :User: who logged in, and is valid for 365 days, until the :User: is removed.
 
-- :UserHeader: is the request header `Shortee-User`. It tells :Shortee: the `email` of the :User: who is logged in, percent-encoded as UTF-8; letters, digits, `@`, `.`, `-`, `_` and `+` stay as they are, e.g. `visitor@example.com`.
+- :UserHeader: is the request header `Shortee-User`. It tells :Shortee: the `name` of the :User: who is logged in, percent-encoded as UTF-8, e.g. `%C5%BDiga%20Novak` for `Žiga Novak`.
 
 - :EmailSettings: are the environment variables for sending email with Resend:
   - `RESEND_API_KEY`: the key of the Resend account
@@ -52,13 +53,16 @@ description: Router - passes requests to Shortee, logs users in, and has an admi
 
 - The CSS of the admin pages is one `<style>` element in each page; the `Content-Security-Policy` allows it by its SHA-256 hash, without `'unsafe-inline'`.
 
-- :User: items are kept in the file `users.jsonl` in the directory that the environment variable `DATA_DIR` names (default `data` in the working directory), created when missing. It is UTF-8 text with one JSON object per line, each with exactly the fields of the example [resources/users.jsonl](resources/users.jsonl).
+- :User: items are kept in the file `users.jsonl` in the directory that the environment variable `DATA_DIR` names (default `data` in the working directory), created when missing. It is UTF-8 text with one JSON object per line, each with exactly the fields of the example [resources/users.jsonl](resources/users.jsonl). A line without `name` is read as an empty `name`.
 
 - Each change writes the whole file under another name in the same directory, flushes it to disk and renames it to `users.jsonl`. A file that cannot be read is never overwritten.
 
 - Emails are sent with one `POST` to `https://api.resend.com/emails`, with `RESEND_API_KEY` as the bearer token and the JSON fields `from`, `to`, `subject` and `text`. Any status other than 2xx, and no answer within 10 seconds, is a failure. The environment variable `EMAIL_API_URL` replaces this address in tests.
 
-- The page `Page not found.` of a :LoginLink: and of `/_/logout` has the colors of :Shortee:: background `#090909`, text `#fafafa`. Its CSS is allowed in the same way as that of the admin pages.
+- The pages of a :LoginLink: and of `/_/logout` look like :Shortee:, not like the admin pages. Their CSS is allowed in the same way as that of the admin pages.
+  - Background `#090909`, text `#fafafa`, errors `#ef4444`, system font, one column of at most 640 px.
+  - Input fields have the background `#171717` and a 1 px border `#404040`, `#e0ff6e` when focused. The button is `#e0ff6e` with black text.
+  - The intro page fits on the screen of a phone, 375 by 667 px, without scrolling.
 
 - Secrets, codes and tokens are never logged.
 
@@ -123,20 +127,29 @@ The page `GET /admin` shows an admin a table of all :User: items that are not re
 - The columns are `Email`, `Added` and `Last login`, with times such as `2027-01-01 10:15 UTC`, and `never` before the first login.
 - Each row has the button `Send link again`, sent to `POST /admin/users/send`, and the button `Remove`, sent to `POST /admin/users/remove`, each with the `email` of the row.
 - `Send link again` sends the same email as before, with the same :LoginLink:. The message is `Sent the link to <email>.`, or `The email could not be sent.` with HTTP 502.
-- `Remove` empties the `email` of the :User:; the `code` stays in the file. The message is `Removed <email>.`, or `The change could not be stored.` with HTTP 500. Adding the same email again makes a new :User: with a new `code`.
+- `Remove` empties the `email` and the `name` of the :User:; the `code` stays in the file. The message is `Removed <email>.`, or `The change could not be stored.` with HTTP 500. Adding the same email again makes a new :User: with a new `code`.
 - For an email that no :User: has, the message is `<email> is not a user.`, with HTTP 404.
 - The response to each button is the admin page with the message.
 
+# intro-page
+As long as a :User: who is not removed has no `name`, `GET` on their :LoginLink: shows an intro page, with HTTP 200. It sets no cookie and does not count as a login.
+- The page has the title and the level-1 heading `Shortee`.
+- Below it is a form with the field `Your name` (input `name`, required) and the button `Start`, sent with `POST` to the :LoginLink:.
+- The `name` must have at least one of `A`-`Z`, `a`-`z`, `0`-`9`, where a letter with an accent counts as the letter without it, e.g. `Š` as `S`. Otherwise the response is HTTP 400: the intro page with what was entered and the message `Enter a name with at least one letter (A-Z) or digit.`
+- `Start` stores the `name`, without whitespace around it and at most its first 100 characters, and redirects (HTTP 303) to the path of the :LoginLink:.
+- When the `name` cannot be stored, the response is HTTP 500: the intro page with what was entered and the message `Your name could not be stored. Try again.`
+- When the :User: already has a `name`, `POST` keeps it and redirects in the same way.
+
 # user-login
-Opening a :LoginLink: with `GET` logs the :User: in, every time: it sets :UserCookie: and `lastLoginAt`, and redirects (HTTP 302) to `/`.
+Once a :User: has a `name`, opening their :LoginLink: with `GET` logs them in, every time: it sets :UserCookie: and `lastLoginAt`, and redirects (HTTP 302) to `/`.
 - A login also succeeds when `lastLoginAt` cannot be stored.
-- Once a :User: is removed, their :LoginLink: gets HTTP 404 with the text `Page not found.` Another method than `GET` on a :LoginLink: gets the same 404.
+- Once a :User: is removed, their :LoginLink: gets HTTP 404 with the text `Page not found.` Another method than `GET` and `POST` on a :LoginLink: gets the same 404.
 - :UserCookie: is `HttpOnly`, `Secure` and `SameSite=Lax`, with the path `/`. It gives no access to `/admin`.
-- These responses are not cached, cannot be shown in a frame, and allow no scripts.
+- All responses of a :LoginLink:, also the intro page, are not cached, cannot be shown in a frame, and allow no scripts.
 
 # user-header
-Each request with a valid :UserCookie: that :Router: passes to :Shortee: has one :UserHeader:, with the `email` of that :User:.
-- Without a valid :UserCookie: the request has no :UserHeader:.
+Each request with a valid :UserCookie: that :Router: passes to :Shortee: has one :UserHeader:, with the `name` of that :User:.
+- Without a valid :UserCookie:, and as long as the :User: has no `name`, the request has no :UserHeader:.
 - A :UserHeader: that the client sends never reaches :Shortee:.
 
 # user-logout

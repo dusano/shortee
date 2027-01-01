@@ -5,13 +5,13 @@ func_id: log-out
 
 ***conformance tests***
 
-# button-next-to-email
-`GET /` with `Shortee-User: visitor@example.com` has, in the `<header>` after the email, a button `Log out` in a form with the method `post` and the action `/_/logout`.
+# button-next-to-name
+`GET /` with `Shortee-User: Ana` has, in the `<header>` after the name, a button `Log out` in a form with the method `post` and the action `/_/logout`.
 
 # button-on-other-pages
-`GET /no/such/page` with `Shortee-User: visitor@example.com` has a button `Log out` in the `<header>`.
+`GET /no/such/page` with `Shortee-User: Ana` has a button `Log out` in the `<header>`.
 
-# no-button-without-email
+# no-button-without-name
 `GET /` without `Shortee-User` has no button `Log out`.
 
 ***acceptance tests***

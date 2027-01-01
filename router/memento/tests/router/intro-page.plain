@@ -1,0 +1,41 @@
+---
+module: router
+func_id: intro-page
+---
+
+***conformance tests***
+
+# shows-intro
+`GET` on the :LoginLink: of a new :User: returns HTTP 200 with the heading `Shortee`, an empty required input `name` and the button `Start`. It sets no cookie, and does not reach :Shortee:.
+
+# shown-until-start
+Opening the :LoginLink: twice without `Start` shows the intro page both times, and the table of users on `GET /admin` still has `never` for that :User:.
+
+# start-stores-name
+`POST` on the :LoginLink: with the `name` ` Žiga Novak ` returns HTTP 303 to the path of the :LoginLink:, and `users.jsonl` has the `name` `Žiga Novak`. `GET` on the :LoginLink: does not show the intro page any more.
+
+# accented-letter
+The `name` `Š` is accepted.
+
+# name-is-kept
+After the `name` `Ana`, `POST` with the `name` `Eve` returns HTTP 303 to the path of the :LoginLink:, and `users.jsonl` still has `Ana`.
+
+# removed-with-user
+After the :User: `Ana` is removed, `users.jsonl` has their `code` and not their `name`.
+
+# user-from-before
+A :User: whose line in `users.jsonl` has no `name` gets the intro page, also when they logged in before.
+
+***acceptance tests***
+
+# no-letter-or-digit
+No `name`, an empty one, three spaces, `!?`, `李` and `🙂` each get HTTP 400 with `Enter a name with at least one letter (A-Z) or digit.` Nothing is stored, and the intro page is shown again at the next `GET`.
+
+# long-name
+Of a `name` of 101 times `Ž`, `users.jsonl` has the first 100.
+
+# entered-name-is-escaped
+The response to the `name` `"><!` has it in the input `name`, escaped.
+
+# not-stored
+When `DATA_DIR` has been replaced by a file, `POST` with the `name` `Ana` gets HTTP 500 with `Your name could not be stored. Try again.` and `Ana` in the input `name`.
