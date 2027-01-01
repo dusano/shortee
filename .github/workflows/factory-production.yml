@@ -131,7 +131,7 @@ jobs:
             base_memento="$(memento "$BASE")"
             from_memento="$(memento "$from")"
             [ "$base_memento" = "$from_memento" ] \
-              || fail "the memento on $BASE changed after pull request #$PR started; a developer has to bring the pull request up to date"
+              || { echo "reason=outdated" >> "$GITHUB_OUTPUT"; fail "the memento on $BASE changed after pull request #$PR started; a developer has to bring the pull request up to date"; }
           fi
           {
             echo "ref=$image@$digest"
@@ -155,11 +155,13 @@ jobs:
           HEAD: ${{ steps.pr.outputs.head }}
           REF: ${{ steps.image.outputs.ref }}
           PROBLEM: ${{ steps.image.outputs.problem }}
+          REASON: ${{ steps.image.outputs.reason }}
         run: |
           set -uo pipefail
           refuse() {
             gh api -X DELETE "repos/$GH_REPO/issues/$ISSUE/labels/factory%3Aship" > /dev/null 2>&1 || true
             gh issue comment "$ISSUE" --body "🚫 **Not shipped.** $1"
+            node .github/factory/status.mjs --if-exists --reason "$REASON" "$ISSUE" 7 escalated "not shipped; the comment below says why"
             # An issue that was closed while it had the label: its pull request is closed now.
             node .github/factory/close-pull.mjs "$ISSUE" || echo "::warning::Cannot check whether to close pull request #$PR."
             echo "::notice::Not shipped: $1"
@@ -266,6 +268,7 @@ jobs:
         if: always()
         env:
           GH_TOKEN: ${{ github.token }}
+          ORDER_DESK_APP: ${{ vars.ORDER_DESK_APP }}
           ISSUE: ${{ needs.merge.outputs.issue }}
           TARGET: ${{ needs.merge.outputs.issue || needs.merge.outputs.number }}
           MERGED: ${{ needs.merge.outputs.merged }}
@@ -277,8 +280,13 @@ jobs:
             # --final: a comment of its own, so that whoever follows the issue hears that it is live.
             # It says what is left to do: the person who asked closes the issue. A comment on a shipped issue starts
             # nothing (its pull request is merged), so a further change needs a new issue.
+            # An order is closed here: its user confirmed the change, and sees it as done in the order desk.
             next=""
-            [ -z "$ISSUE" ] || next=". **Try it there: if you are happy with it, close this issue. If not, open a new issue that says what to change.**"
+            if [ -n "$ISSUE" ] && [ "$(node .github/factory/close-order.mjs "$ISSUE" || true)" = closed ]; then
+              next=". The order is done"
+            elif [ -n "$ISSUE" ]; then
+              next=". **Try it there: if you are happy with it, close this issue. If not, open a new issue that says what to change.**"
+            fi
             node .github/factory/status.mjs --final --if-exists "$TARGET" 7 success "live at $URL; $MERGED$next"
           else
             node .github/factory/status.mjs --if-exists "$TARGET" 7 failure "$MERGED; the deployment to $HOST failed; see the run"

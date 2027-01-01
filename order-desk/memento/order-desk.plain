@@ -26,7 +26,20 @@ description: Order desk - the page where users order changes to Shortee from the
   - `number`: the number of the issue
   - `url`: the address of the issue on GitHub, e.g. `https://github.com/dusano/shortee/issues/125`
   - `text`: the :OrderText:
-  - `status`: `waiting` while the issue is open, `cancelled` when it is closed as not planned, otherwise `done`
+  - `status`: `cancelled` when the issue is closed as not planned, `done` when it is closed otherwise, and while it is open, the first of these that fits:
+    - `needs a developer`: the issue has the label `factory:needs-developer` or `factory:needs-answers`
+    - `out of date`: the :CurrentStep: has the `reason` `outdated`
+    - `needs a developer`: the :CurrentStep: is `failure` or `escalated`, or there is none
+    - `going live`: the :CurrentStep: is the 7th, and it is `started` or the issue has the label `factory:ship`
+    - `ready`: the :CurrentStep: is the 7th and `waiting`, and there is a :Preview:
+    - `needs a developer`: the :CurrentStep: is `waiting`
+    - `being made`: otherwise
+
+- :FactoryStatus: is the first comment of `github-actions[bot]` on an issue that starts with `<!-- factory-status -->`. It has the 7 steps of the software factory as JSON, as in [resources/status-comment.md](resources/status-comment.md). Without it, or when its JSON cannot be read, every step is `pending`.
+
+- :CurrentStep: is the first step in :FactoryStatus: whose `state` is neither `success` nor `skipped`.
+
+- :Preview: is the address in `preview` of the 6th step in :FactoryStatus:, where the user can try the changed Shortee. Only an address that starts with `https://` counts.
 
 - :Idea: is an example of an :OrderText:. There are 10:
   - `Show a QR code for every short link.`
@@ -61,11 +74,13 @@ description: Order desk - the page where users order changes to Shortee from the
 
 - The GitHub icon is [resources/github-icon.html](resources/github-icon.html), part of the page and as it is, in the color of the text, 6 px after the number. The link is at least 40 px high, without moving the text around it.
 
-- The dialog is a modal `<dialog>`, white with a 1 px border `#090909`, at most 400 px wide. `Yes, cancel it` is a main button, `No, keep it` is underlined, in 14 px `#52525b` text, and has the focus.
+- Each dialog is a modal `<dialog>`, white with a 1 px border `#090909`, at most 400 px wide. Its `Yes, …` is a main button. Its `No, …` is underlined, in 14 px `#52525b` text, and has the focus.
 
-- The `status` of an :Order: is a label with a 1 px border `#090909`, 14 px: `waiting` on `#e0ff6e`, the others on white.
+- `Try it` looks like a main button, but white. It is on one line with `Make it live`, which is a main button, also on a phone.
 
-- :OrderDesk: stores nothing. It reads the :Order: items from GitHub at each request.
+- The `status` of an :Order: is a label with a 1 px border `#090909`, 14 px: `ready` on `#e0ff6e`, the others on white.
+
+- :OrderDesk: stores nothing. It reads the :Order: items from GitHub at each request, and :FactoryStatus: only for those of the user that are open, from the first 100 comments.
 
 - The body of an issue is the line `<!-- Shortee order, user <UserId> -->` and then the :OrderText: in a fenced code block, so that nothing in it is a mention or a link on GitHub. The fence is longer than any row of backticks in the :OrderText:. An example is [resources/issue.md](resources/issue.md).
 
@@ -77,9 +92,9 @@ description: Order desk - the page where users order changes to Shortee from the
 
 - No answer from GitHub within 10 seconds, and any status other than 2xx, is a failure.
 
-- The list of GitHub can be a few seconds old. What :OrderDesk: itself created or closed in the last 60 seconds counts, also when the list does not have it yet.
+- The list of GitHub can be a few seconds old. What :OrderDesk: itself created, closed or labeled in the last 60 seconds counts, also when the list does not have it yet.
 
-- The requests of one user that create or cancel an :Order: are handled one after the other.
+- The requests of one user that create, cancel or ship an :Order: are handled one after the other.
 
 - `package.json` has the dev dependency `jsdom`, for the tests.
 
@@ -134,23 +149,23 @@ Below the text area, on the left, are the text `For example:` and 3 different :I
 - A request body of more than 100 kB gets HTTP 413 with the text `The order is too long.`
 
 # open-order
-A user has at most one :Order: that is `waiting`. As long as they have one, `GET /_/factory` shows it instead of the form.
+A user has at most one :Order: that is open, which is one that is neither `cancelled` nor `done`. As long as they have one, `GET /_/factory` shows it instead of the form.
 - The level-1 heading is `Your orders`. Below it is the :Order:: on one line `Order #<number>`, e.g. `Order #125`, and its `status`, and below them its `text`, as the user wrote it, with its line breaks.
-- `POST /_/factory` then creates nothing. The response is HTTP 409: the same page with, below the heading, the message `You already have an order. Cancel it to order something else.`
+- `POST /_/factory` then creates nothing. The response is HTTP 409: the same page with, below the heading, the message `You already have an order. You can order again when it is done or cancelled.`
 - Of several requests at the same time, only one creates an :Order:.
 - :Order: items of other users are never shown and do not count.
 - When GitHub fails, the response to `GET /_/factory` is HTTP 502: a page with the header and the text `Your orders could not be loaded. Try again.`
 
 # cancel-order
-Below an :Order: that is `waiting` is the button `cancel order`, underlined, in 14 px `#52525b` text. It sends `POST /_/factory/cancel` with the number of the issue in `number`, which closes the issue as not planned and redirects (HTTP 303) to `/_/factory`.
+Below an open :Order: that is not `going live` is the button `cancel order`, underlined, in 14 px `#52525b` text. It sends `POST /_/factory/cancel` with the number of the issue in `number`, which closes the issue as not planned and redirects (HTTP 303) to `/_/factory`.
 - Before it is sent, a dialog asks `Cancel this order?`, with the buttons `No, keep it` and `Yes, cancel it`. Only `Yes, cancel it` sends it; `No, keep it` and the Esc key close the dialog.
 - Without scripts it is sent without the dialog.
-- When the user has no :Order: with this `number` that is `waiting`, nothing is closed and the response is the same redirect.
+- When the user has no :Order: with this `number` that has the button, nothing is closed and the response is the same redirect.
 - When GitHub fails, the response is HTTP 502: the page of the :Order: with, below the heading, the message `Your order could not be cancelled. Try again.` When it could not list the issues, the page has only this message.
 
 # earlier-orders
-The :Order: items of the user that are `done` or `cancelled` are listed, the newest first: below the form under the level-2 heading `Your orders`, or right below the :Order: that is `waiting`, in the same list.
-- Each has `Order #<number>`, its `status` and its `text`, like the one that is `waiting`, but the `text` is cut off with an ellipsis after 3 lines.
+The :Order: items of the user that are `done` or `cancelled` are listed, the newest first: below the form under the level-2 heading `Your orders`, or right below the open :Order:, in the same list.
+- Each has `Order #<number>`, its `status` and its `text`, like the open one, but the `text` is cut off with an ellipsis after 3 lines.
 - Below the form, a user without such :Order: items sees no heading `Your orders`.
 - They are shown on every page with the form or with an :Order:, also with a message, unless GitHub could not list them.
 
@@ -161,3 +176,23 @@ The :Order: items of the user that are `done` or `cancelled` are listed, the new
 # order-limit
 A user can place at most 20 :Order: items in 24 hours, `cancelled` and `done` ones included. Each one counts from the time its issue was created.
 - One more creates nothing. The response to `POST /_/factory` is HTTP 429: the form with what was entered and the message `You placed 20 orders in the last 24 hours. Try again later.`
+
+# follow-order
+Below the `text` of an open :Order: is, in 14 px `#52525b` text, what its `status` means:
+- `being made`: `Your change is being made. This takes about 15 to 20 minutes.`
+- `ready`: `Try your change, then make it live. If you see a warning page first, choose I Understand, Continue.`
+- `going live`: `Your change is going live. This takes a few minutes.`
+- `out of date`: `Shortee has changed since you ordered this. Cancel it and order it again.`
+- `needs a developer`: `A developer will take a look.`
+
+Except for `ready`, the page then says `This page updates by itself.`, and opens `/_/factory` again after 30 seconds. While the page is hidden or a dialog is open, it waits until the page is shown and the dialog is closed.
+
+# try-change
+Below an :Order: that is `ready` is the link `Try it` to its :Preview:. It opens in a new tab.
+
+# make-it-live
+Below an :Order: that is `ready` is the button `Make it live`. It sends `POST /_/factory/ship` with the number of the issue in `number`, which adds the label `factory:ship` to the issue and redirects (HTTP 303) to `/_/factory`. The :Order: is then `going live`.
+- Before it is sent, a dialog asks `Make this change live?`, says `It changes Shortee for everyone.`, and has the buttons `No, not yet` and `Yes, make it live`. Only `Yes, make it live` sends it; `No, not yet` and the Esc key close the dialog.
+- Without scripts it is sent without the dialog.
+- When the user has no :Order: with this `number` that is `ready`, no label is added and the response is the same redirect.
+- When GitHub fails, the response is HTTP 502: the page of the :Order: with, below the heading, the message `Your change could not be made live. Try again.` When it could not read the :Order: items, the page has only this message.

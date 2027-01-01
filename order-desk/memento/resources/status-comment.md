@@ -1,0 +1,5 @@
+<!-- factory-status -->
+<!-- factory-state [{"state":"success","note":"implement: The button should be blue.","run":"https://github.com/dusano/shortee/actions/runs/1"},{"state":"success","note":"Make the button blue","run":"https://github.com/dusano/shortee/actions/runs/1"},{"state":"success","note":"0 new, 1 changed, 0 deleted functionalities","run":"https://github.com/dusano/shortee/actions/runs/1"},{"state":"success","note":"approved","run":"https://github.com/dusano/shortee/actions/runs/1"},{"state":"success","note":"42 unit tests and 31 conformance tests pass","run":"https://github.com/dusano/shortee/actions/runs/1","details":["✅ `shortee`: 6 functional specs, done"]},{"state":"success","note":"online","run":"https://github.com/dusano/shortee/actions/runs/1","preview":"https://8080-example.daytonaproxy01.eu"},{"state":"waiting","note":"add the label `factory:ship`","run":"https://github.com/dusano/shortee/actions/runs/1"}] -->
+🏭 **Factory run on #125: Make the button blue.**
+
+🟢 ① triage — implement: The button should be blue.

@@ -1,0 +1,37 @@
+---
+module: order-desk
+func_id: follow-order
+---
+
+***conformance tests***
+
+# each-status
+`GET /_/factory` shows, for the first step that is not `success`, and labels of the issue:
+- no :FactoryStatus:, or the 5th step `started`: `being made` and `This takes about 15 to 20 minutes.`
+- the 7th step `waiting` with a :Preview:: `ready` and `Try your change, then make it live.`
+- the same with the label `factory:ship`, or the 7th step `started`: `going live` and `This takes a few minutes.`
+- the 7th step `escalated` with the `reason` `outdated`: `out of date` and `Cancel it and order it again.`
+- the 3rd step `escalated`, the 5th `failure`, the 1st `waiting` with the label `factory:needs-answers`, or any with `factory:needs-developer`: `needs a developer` and `A developer will take a look.`
+
+# updates-by-itself
+While the page of an :Order: that is `being made` is shown, it opens `/_/factory` again after 30 seconds, not earlier. The page of one that is `ready` does not, and does not say `This page updates by itself.`
+
+# waits-while-hidden
+When the page is hidden after 30 seconds, it opens `/_/factory` again only once it is shown.
+
+# waits-for-dialog
+When the dialog `Cancel this order?` is open after 30 seconds, `/_/factory` is opened again only once it is closed.
+
+***acceptance tests***
+
+# comment-of-someone-else
+A comment of `eve` that looks like :FactoryStatus: of an :Order: that is `ready` changes nothing: the :Order: is `being made`.
+
+# unreadable-status
+With a :FactoryStatus: whose JSON is cut off, the :Order: is `being made`.
+
+# skipped-steps
+With the 3rd and 4th step `skipped` and the 5th `started`, the :Order: is `being made`.
+
+# github-fails
+When GitHub answers with HTTP 500 to listing the comments, `GET /_/factory` gets HTTP 502 with `Your orders could not be loaded. Try again.`

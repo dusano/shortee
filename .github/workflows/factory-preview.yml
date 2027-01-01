@@ -318,7 +318,7 @@ jobs:
                 echo
                 local_run
               } | node .github/factory/pr-section.mjs "$PR" preview Preview
-              node .github/factory/status.mjs "$ISSUE" 6 success \
+              node .github/factory/status.mjs --preview "$URL" "$ISSUE" 6 success \
                 "online at $URL; pull request #$PR is ready for review"
               # The factory is done; the run ends with ⑦ waiting for the merge (its comment tells the issue).
               node .github/factory/status.mjs --final "$ISSUE" 7 waiting "when you are happy with it, add the label \`factory:ship\` to this issue to put it live (pull request #$PR)"

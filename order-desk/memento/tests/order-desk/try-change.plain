@@ -1,0 +1,17 @@
+---
+module: order-desk
+func_id: try-change
+---
+
+***conformance tests***
+
+# opens-preview
+With an :Order: that is `ready`, `GET /_/factory` has the link `Try it` to its :Preview:, which opens in a new tab.
+
+# only-when-ready
+With an :Order: that is `being made`, and with one that is `going live`, there is no `Try it`.
+
+***acceptance tests***
+
+# not-a-web-address
+With `javascript:alert(1)` as the `preview`, there is no `Try it`, and the :Order: is `needs a developer`.

@@ -6,7 +6,7 @@ func_id: open-order
 ***conformance tests***
 
 # shows-order
-After an :Order: of two lines, `GET /_/factory` returns HTTP 200 with the heading `Your orders`, `Order #1`, `waiting`, the same two lines and the link `back to Shortee`, and has no text area.
+After an :Order: of two lines, `GET /_/factory` returns HTTP 200 with the heading `Your orders`, `Order #1`, `being made`, the same two lines and the link `back to Shortee`, and has no text area.
 
 # only-own-order
 After an :Order: of `ziga00000001`, `GET /_/factory` with `Shortee-User-Id: other0000001` and the same `Shortee-User` has the form, and not the :Order:. They can order as well.
@@ -23,7 +23,7 @@ An open :Order: that is older than 150 other issues of the app is shown.
 ***acceptance tests***
 
 # second-order
-With an :Order: that is `waiting`, `POST /_/factory` with the `order` `Another one` gets HTTP 409: the page of the first :Order: with `You already have an order. Cancel it to order something else.` GitHub has one issue.
+With an open :Order:, `POST /_/factory` with the `order` `Another one` gets HTTP 409: the page of the first :Order: with `You already have an order. You can order again when it is done or cancelled.` GitHub has one issue.
 
 # at-the-same-time
 Of 5 requests `POST /_/factory` of one user at the same time, one gets HTTP 303 and four get HTTP 409. GitHub has one issue.

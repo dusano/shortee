@@ -28,7 +28,7 @@ Everything happens on the issue: you never need to open the pull request.
      the page"*. See [Feedback](#feedback).
 5. **Add the label `factory:ship`** to put it live. The issue author, the starter and developers can: the factory
    merges the pull request and deploys it (step ⑦). A maintainer can also merge the pull request from GitHub, which deploys it the same way.
-6. **Try it live, and close the issue** if you are happy with it. The factory does not close it. For a further change,
+6. **Try it live, and close the issue** if you are happy with it. The factory does not close it, except for [orders](#the-order-desk). For a further change,
    open a new issue: the factory does not act on comments once the change is merged.
 
 **Changed your mind?** Close the issue: the factory stops working on it and closes its pull request without merging it.
@@ -119,7 +119,7 @@ pull request has conflicts with the main branch, resolve them before you approve
 | Label | Who adds it | What it does |
 |---|---|---|
 | `factory:build` | a person with the role Triage or higher, or [the order desk](#the-order-desk) on an issue it created | starts the factory on the issue; whoever adds it is the starter |
-| `factory:ship` | the issue author, the starter or a developer | merges the factory's pull request and deploys it; the factory removes it from anyone else, and says why |
+| `factory:ship` | the issue author, the starter or a developer, or [the order desk](#the-order-desk) when the user of an order confirms the change | merges the factory's pull request and deploys it; the factory removes it from anyone else, and says why |
 | `factory:needs-answers` | the factory | the factory waits for answers to its questions |
 | `factory:needs-developer` | the factory, or a developer | [only developers can use the factory on the issue](#whose-turn-it-is), until one of them removes the label |
 
@@ -187,9 +187,10 @@ A fork needs no router. For one, see [docs/deploy-railway.md](docs/deploy-railwa
 Users who are logged in to [shortee.me](https://shortee.me) order changes to Shortee at `/_/factory`. These pages are the
 order desk, with a memento of its own in [`order-desk/memento/`](order-desk/memento/order-desk.plain). It belongs to the
 factory, not to Shortee: an order never changes it, only developers do, with a pull request. Each order becomes an
-issue of this repository with the label `factory:build`, so the factory starts on it at once and makes a preview. Putting it
-live still takes `factory:ship` by a developer, and changes the app for everyone. A user has one open order at a time, and
-can place 20 in 24 hours.
+issue of this repository with the label `factory:build`, so the factory starts on it at once. The user follows the order
+there, tries the preview, and puts the change live with the button `Make it live`, which adds `factory:ship`. That changes the
+app for everyone. The factory then closes the issue, so the order is done. When the factory has questions or hands the issue
+over, the user sees that a developer will take a look. A user has one open order at a time, and can place 20 in 24 hours.
 
 It is deployed like the router, by
 [`order-desk-production`](.github/workflows/order-desk-production.yml), as the image
@@ -278,7 +279,7 @@ production, every time (about 10 minutes). Try the app afterwards; if something 
 - **Who can start it:** only users with the role Triage or higher can add labels, so only they can start the factory
   with `factory:build`, and only the issue author, the starter and developers (people with write access) can ship with
   `factory:ship`. The order desk, if you have one, starts it too, on the orders of users who are logged in: 20 in 24 hours
-  for each user. Only the comments of these people, on the issue and on its pull request,
+  for each user. These users also ship their own orders, without a role in the repository. Only the comments of these people, on the issue and on its pull request,
   reach Claude Code, and only those of someone [whose turn it is](#whose-turn-it-is) start a revision round. While the issue is with a developer, only developers can do any of this.
 - **What Triage users can do:** start, steer and ship through the factory; nothing else (no push, no merge from
   GitHub, no workflows, no secrets).
