@@ -1,0 +1,26 @@
+---
+module: router
+func_id: user-logout
+---
+
+***conformance tests***
+
+# logs-out
+`POST /_/logout` with a valid `shortee_user` returns HTTP 303 to `/`, and sets `shortee_user` with `Max-Age=0` and `Path=/`. The request does not reach :Shortee:.
+
+# link-works-after-logout
+After `POST /_/logout`, opening the same :LoginLink: returns HTTP 302 to `/` and sets `shortee_user` again.
+
+# other-browser-stays-logged-in
+After `POST /_/logout` with the `shortee_user` of `visitor@example.com`, `GET /` with the same cookie from another browser still reaches :Shortee: with `Shortee-User: visitor@example.com`.
+
+***acceptance tests***
+
+# not-logged-in
+`POST /_/logout` without a cookie returns HTTP 303 to `/`.
+
+# other-method
+`GET /_/logout` with a valid `shortee_user` gets HTTP 404 with `Page not found.`, sets no cookie and does not reach :Shortee:.
+
+# protective-headers
+The responses to `POST /_/logout` and `GET /_/logout` have `Cache-Control: no-store` and a `Content-Security-Policy` with `default-src 'none'` and `frame-ancestors 'none'`.
