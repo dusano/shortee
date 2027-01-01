@@ -11,19 +11,25 @@ func_id: order-form
 # shows-header
 The header of `GET /_/factory` has the link `Shortee factory` to `/_/factory`, then `Žiga Novak`, then the button `log out` in a form sent with `POST` to `/_/logout`.
 
+# says-it-is-public
+Between the text area and `Order it`, `GET /_/factory` has the text `Your order will be public on GitHub. Don't include personal information.`
+
 # back-to-shortee
 `GET /_/factory` has the link `back to Shortee` to `/`.
 
 ***acceptance tests***
 
 # no-user
-`GET` and `POST /_/factory` without `Shortee-User`, and with `Shortee-User: %FF`, get HTTP 403 with `Not logged in.`
+`GET` and `POST /_/factory` without `Shortee-User`, with `Shortee-User: %FF`, without `Shortee-User-Id`, and with `Shortee-User-Id: x -->`, get HTTP 403 with `Not logged in.` No issue is created.
 
 # name-is-escaped
 With `Shortee-User: %3Cb%3EAna`, the header shows `<b>Ana` as text.
 
+# not-set-up
+Without `GITHUB_APP_ID`, and with the `GITHUB_APP_PRIVATE_KEY` `x`, `GET` and `POST /_/factory` get HTTP 503 with `Orders are not set up yet.` and the button `log out`.
+
 # other-requests
-`GET /`, `GET /_/factory/more` and `PUT /_/factory` get HTTP 404 with `Page not found.`
+`GET /`, `GET /_/factory/more`, `GET /_/factory/cancel` and `PUT /_/factory` get HTTP 404 with `Page not found.`
 
 # protective-headers
-The responses to `GET /_/factory`, `POST /_/factory` with an :Order:, and `GET /` have `Cache-Control: no-store` and a `Content-Security-Policy` with `default-src 'none'` and `frame-ancestors 'none'`. The one of the form allows its script by its hash, and none has `'unsafe-inline'`.
+The responses to `GET /_/factory`, `POST /_/factory` without an `order`, and `GET /` have `Cache-Control: no-store` and a `Content-Security-Policy` with `default-src 'none'` and `frame-ancestors 'none'`. The one of the form allows its script by its hash, and none has `'unsafe-inline'`.

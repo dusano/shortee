@@ -20,6 +20,7 @@ description: Router - passes requests to Shortee and the order desk, logs users 
 
 - :User: is someone who can log in with a link.
   - `code`: 6 random characters, each one of `A`-`Z`, `a`-`z`, `0`-`9`; it never changes and is never given to another :User:
+  - `id`: 12 random characters, each one of `a`-`z`, `0`-`9`; it never changes and is never given to another :User:
   - `email`: in lower case, unique; empty once the :User: is removed
   - `name`: what the :User: entered as their name, as they typed it; empty before that and once the :User: is removed
   - `addedAt`: when the :User: was added
@@ -30,6 +31,8 @@ description: Router - passes requests to Shortee and the order desk, logs users 
 - :UserCookie: is the cookie `shortee_user`. It holds the `code` of the :User: who logged in, and is valid for 365 days, until the :User: is removed.
 
 - :UserHeader: is the request header `Shortee-User`. It tells :Shortee: and :OrderDesk: the `name` of the :User: who is logged in, percent-encoded as UTF-8, e.g. `%C5%BDiga%20Novak` for `Žiga Novak`.
+
+- :UserIdHeader: is the request header `Shortee-User-Id`. It tells :OrderDesk: the `id` of the :User: who is logged in. :Shortee: never gets it.
 
 - :EmailSettings: are the environment variables for sending email with Resend:
   - `RESEND_API_KEY`: the key of the Resend account
@@ -55,7 +58,7 @@ description: Router - passes requests to Shortee and the order desk, logs users 
 
 - The CSS of the admin pages is one `<style>` element in each page; the `Content-Security-Policy` allows it by its SHA-256 hash, without `'unsafe-inline'`.
 
-- :User: items are kept in the file `users.jsonl` in the directory that the environment variable `DATA_DIR` names (default `data` in the working directory), created when missing. It is UTF-8 text with one JSON object per line, each with exactly the fields of the example [resources/users.jsonl](resources/users.jsonl). A line without `name` is read as an empty `name`.
+- :User: items are kept in the file `users.jsonl` in the directory that the environment variable `DATA_DIR` names (default `data` in the working directory), created when missing. It is UTF-8 text with one JSON object per line, each with exactly the fields of the example [resources/users.jsonl](resources/users.jsonl). A line without `name` is read as an empty `name`. A :User: without an `id` in the file gets one when :Router: starts; it is stored before it is used.
 
 - Each change writes the whole file under another name in the same directory, flushes it to disk and renames it to `users.jsonl`. A file that cannot be read is never overwritten.
 
@@ -84,7 +87,7 @@ description: Router - passes requests to Shortee and the order desk, logs users 
 
 # pass-requests
 :Router: passes every request to :Shortee: and answers with the response of :Shortee:, except requests to these paths, which never reach :Shortee:: `/admin`, paths that start with `/admin/`, `/_/logout`, `/_/factory`, paths that start with `/_/factory/`, and the path of each :LoginLink:, also of a removed :User:.
-- The method, the path with its query, the headers and the body of the request stay the same, except that `Host` is the host of `SHORTEE_URL`, :UserCookie: is removed, and :UserHeader: comes only from :Router:.
+- The method, the path with its query, the headers and the body of the request stay the same, except that `Host` is the host of `SHORTEE_URL`, :UserCookie: is removed, and :UserHeader: and :UserIdHeader: come only from :Router:.
 - The status, the headers and the body of the response stay the same; a redirect is passed on, not followed.
 - Headers about a single connection, such as `Connection` and those it names, are not passed on in either direction; `Content-Length` always is, even when `Connection` names it.
 - When :Shortee: cannot be reached, the response is HTTP 502 with the text `Shortee is not available.`
@@ -162,6 +165,6 @@ Each request with a valid :UserCookie: that :Router: passes to :Shortee: has one
 - These responses are not cached, cannot be shown in a frame, and allow no scripts.
 
 # order-desk
-:Router: passes the requests of a :User: who is logged in to `/_/factory`, and to paths that start with `/_/factory/`, to :OrderDesk:, in the same way as other requests to :Shortee:, with the same :UserHeader:.
+:Router: passes the requests of a :User: who is logged in to `/_/factory`, and to paths that start with `/_/factory/`, to :OrderDesk:, in the same way as other requests to :Shortee:, with the same :UserHeader: and with one :UserIdHeader:.
 - Without a valid :UserCookie:, and as long as the :User: has no `name`, the response is HTTP 403: a page with the text `To change Shortee, open the login link from your email.` It is not cached, cannot be shown in a frame, and allows no scripts.
-- When `ORDER_DESK_URL` is not set or :OrderDesk: cannot be reached, the response is HTTP 502 with the text `Shortee factory is not available.`
+- When `ORDER_DESK_URL` is not set or :OrderDesk: cannot be reached, and when the `id` of the :User: could not be stored, the response is HTTP 502 with the text `Shortee factory is not available.`

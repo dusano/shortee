@@ -1,0 +1,23 @@
+---
+module: order-desk
+func_id: earlier-orders
+---
+
+***conformance tests***
+
+# newest-first
+After the :Order: `First` is closed on GitHub as completed and then the :Order: `Second` is cancelled, `GET /_/factory` has, below the form, the heading `Your orders`, then `Order #2` with `cancelled` and `Second`, then `Order #1` with `done` and `First`.
+
+# below-open-order
+With a cancelled :Order: `First` and the :Order: `Second` that is `waiting`, `GET /_/factory` has one list under `Your orders`: `Order #2` with `waiting` and `Second`, then `Order #1` with `cancelled` and `First`.
+
+# none-yet
+Without earlier :Order: items, `GET /_/factory` has the form and not the text `Your orders`.
+
+***acceptance tests***
+
+# only-own-orders
+A cancelled :Order: of `ziga00000001` is not shown to `other0000001`.
+
+# with-message
+With a cancelled :Order: `First`, `POST /_/factory` without an `order` gets the form with `Describe what you would like to change.` and `First` under `Your orders`.
