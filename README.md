@@ -32,6 +32,7 @@ Everything happens on the issue: you never need to open the pull request.
    open a new issue: the factory does not act on comments once the change is merged.
 
 **Changed your mind?** Close the issue: the factory stops working on it and closes its pull request without merging it.
+GitHub then shows the issue as *not planned*, also when you closed it as completed: nothing went live.
 The branch is kept, so you can go on later: reopen the issue and the pull request. (With the label `factory:ship` on the
 issue, the factory still ships it.)
 

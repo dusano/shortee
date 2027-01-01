@@ -16,18 +16,22 @@ function run(t, script, args, world = {}, event) {
   const dir = mkdtempSync(path.join(tmpdir(), 'close-'));
   t.after(() => rmSync(dir, { recursive: true }));
   const file = (name) => path.join(dir, name);
-  const w = { state: 'closed', labels: ['factory:build'], pull: true, repo: 'o/r', ...world };
+  const w = { state: 'closed', labels: ['factory:build'], pull: true, repo: 'o/r', reason: 'not_planned', merged: [], ...world };
   writeFileSync(file('mock.mjs'), `
     import { appendFileSync } from 'node:fs';
     const w = ${JSON.stringify(w)};
-    const issue = { number: 65, title: 'T', state: w.state, user: { login: 'eva' }, labels: w.labels.map((name) => ({ name })) };
+    const issue = { number: 65, node_id: 'I_65', title: 'T', state: w.state, state_reason: w.reason, user: { login: 'eva' }, labels: w.labels.map((name) => ({ name })) };
     const pull = { number: 66, body: '<!-- factory-issue: 65 -->', head: { ref: 'factory/issue-65', sha: '${SHA}', repo: { full_name: w.repo } } };
     globalThis.fetch = async (url, init = {}) => {
       const p = url.replace('https://api.github.com/repos/o/r', '');
       const method = init.method ?? 'GET';
+      if (p.endsWith('/graphql')) {
+        appendFileSync(${JSON.stringify(file('log'))}, 'GRAPHQL ' + init.body + '\\n');
+        return { ok: true, status: 200, json: async () => w.graphql ?? { data: { closeIssue: { issue: { stateReason: 'NOT_PLANNED' } } } } };
+      }
       if (method !== 'GET') { appendFileSync(${JSON.stringify(file('log'))}, method + ' ' + p + ' ' + (init.body ?? '') + '\\n'); return { ok: true, status: 200, json: async () => ({}), text: async () => '' }; }
       const answer = [
-        [/^\\/issues\\/65$/, issue], [/^\\/pulls\\?state=open/, w.pull ? [pull] : []], [/^\\/issues\\/65\\/events/, []],
+        [/^\\/issues\\/65$/, issue], [/^\\/pulls\\?state=open/, w.pull ? [pull] : []], [/^\\/pulls\\?state=closed/, w.merged], [/^\\/issues\\/65\\/events/, []],
         [/^\\/issues\\/65\\/comments/, [{ id: 7, body: '<!-- factory-status -->' }]],
         [/^\\/collaborators\\/ana\\/permission/, { role_name: 'triage' }],
         [/^\\/collaborators\\?/, [{ login: 'dev', type: 'User', permissions: { push: true } }]],
@@ -71,6 +75,39 @@ test('without an open pull request of the factory, only the jobs stop', (t) => {
     assert.equal(out.closed, 'true');
     assert.equal(JSON.parse(out.groups).length, 2);
   }
+});
+
+const MERGED = { number: 64, merged_at: '2026-01-01', body: '<!-- factory-issue: 65 -->' };
+
+test('closed as completed without a merge: the reason becomes not planned', (t) => {
+  const refused = { ...MERGED, merged_at: null };
+  const other = { ...MERGED, body: '<!-- factory-issue: 6 -->' };
+  for (const world of [{}, { pull: false }, { pull: false, merged: [refused, other] }, { labels: ['factory:build', 'factory:needs-answers'] }]) {
+    const { out, log } = run(t, 'close-pull.mjs', ['65'], { reason: 'completed', ...world });
+    assert.match(log, /^GRAPHQL .*stateReason: NOT_PLANNED.*"id":"I_65"/m);
+    assert.equal(out.closed, 'true');
+  }
+});
+
+test('the reason stays', (t) => {
+  for (const world of [
+    { pull: false, merged: [MERGED] },
+    { labels: ['factory:build', 'factory:ship'] },
+    { labels: [] }, // not an issue of the factory
+    { labels: ['factory:needs-developer'] },
+    { labels: ['factory:build', 'factory:needs-developer'] },
+    { reason: 'duplicate' },
+    { reason: 'not_planned' },
+    { state: 'open' },
+  ]) {
+    assert.doesNotMatch(run(t, 'close-pull.mjs', ['65'], { reason: 'completed', ...world }).log, /GRAPHQL/);
+  }
+});
+
+test('when GitHub refuses the new reason, the rest still happens', (t) => {
+  const { out, log } = run(t, 'close-pull.mjs', ['65'], { reason: 'completed', graphql: { errors: [{ message: 'no' }] } });
+  assert.match(log, /^PATCH \/pulls\/66 /m);
+  assert.equal(out.closed, 'true');
 });
 
 test('nothing starts on a closed issue', (t) => {

@@ -58,7 +58,7 @@
 # (GitHub runs a review with the workflow files of the pull request, so a change outside the memento gets no pull request.)
 #
 # Closing: when an issue is closed, the factory closes its open pull request without merging it, and stops the run that
-# works on it (the jobs closed and stop). An issue with the label `factory:ship` is left to the ship.
+# works on it (the jobs closed and stop). If nothing was merged, the issue counts as not planned. An issue with the label `factory:ship` is left to the ship.
 #
 # Shipping: one of them adds `factory:ship` to the issue. The factory checks that the preview is of the last commit of
 # the pull request, merges it and deploys it (the job ship, which calls factory-production).
