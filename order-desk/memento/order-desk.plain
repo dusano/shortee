@@ -8,12 +8,26 @@ description: Order desk - the page where users order changes to Shortee from the
 
 - :UserName: is the name of the user, from the request header `Shortee-User`, where it is percent-encoded as UTF-8, e.g. `%C5%BDiga%20Novak` for `Žiga Novak`.
 
-- :Order: is the text in which a user says what they want to change in Shortee.
+- :UserId: is what tells one user from another: 12 characters, each one of `a`-`z`, `0`-`9`, from the request header `Shortee-User-Id`. Names are not unique.
+
+- :OrderRepository: is the GitHub repository whose issues are the orders. It is public.
+
+- :GitHubSettings: are the environment variables for :OrderRepository::
+  - `GITHUB_REPOSITORY`: its name, e.g. `dusano/shortee`
+  - `GITHUB_APP_ID`: the ID of the GitHub App that :OrderDesk: acts as
+  - `GITHUB_APP_PRIVATE_KEY`: the private key of this app, a PEM file as one line of Base64
+
+- :OrderText: is what a user wants to change in Shortee, in their words.
   - 1 to 2000 characters
   - no whitespace around it
   - each line break is one line feed
 
-- :Idea: is an example of an :Order:. There are 10:
+- :Order: is an issue in :OrderRepository: that the GitHub App of :OrderDesk: created. It belongs to the user with the :UserId: in it.
+  - `number`: the number of the issue
+  - `text`: the :OrderText:
+  - `status`: `waiting` while the issue is open, `cancelled` when it is closed as not planned, otherwise `done`
+
+- :Idea: is an example of an :OrderText:. There are 10:
   - `Show a QR code for every short link.`
   - `Make it look like an old computer terminal.`
   - `Show the last five short links below the form.`
@@ -33,7 +47,7 @@ description: Order desk - the page where users order changes to Shortee from the
 
 - :OrderDesk: uses `node:http`. Pages are HTML from TypeScript template strings, with every inserted value HTML-escaped.
 
-- The CSS is one `<style>` element in each page, and the script of the form is one `<script>` element; the `Content-Security-Policy` allows them by their SHA-256 hashes, without `'unsafe-inline'`.
+- The CSS is one `<style>` element in each page, and each script is one `<script>` element; the `Content-Security-Policy` allows them by their SHA-256 hashes, without `'unsafe-inline'`.
 
 - The pages are related to Shortee but obviously another place: Shortee is black with lime, they are light with black.
   - Background `#fafafa`, text `#090909`, secondary text `#52525b`, errors `#b91c1c`, the font Inter if the device has it, otherwise the system font. There is no dark mode.
@@ -42,9 +56,31 @@ description: Order desk - the page where users order changes to Shortee from the
   - Input fields are white with a 1 px border `#090909`. The main button is `#e0ff6e` with black text and a 1 px border `#090909`, below the field at the right.
   - On a phone, 375 px wide, nothing scrolls sideways.
 
+- The :Order: items are a list that does not look like a text field: a line above each one, no box around it, and no background of its own. `Order #<number>` is bold, 16 px.
+
+- The dialog is a modal `<dialog>`, white with a 1 px border `#090909`, at most 400 px wide. `Yes, cancel it` is a main button, `No, keep it` is underlined, in 14 px `#52525b` text, and has the focus.
+
+- The `status` of an :Order: is a label with a 1 px border `#090909`, 14 px: `waiting` on `#e0ff6e`, the others on white.
+
+- :OrderDesk: stores nothing. It reads the :Order: items from GitHub at each request.
+
+- The body of an issue is the line `<!-- Shortee order, user <UserId> -->` and then the :OrderText: in a fenced code block, so that nothing in it is a mention or a link on GitHub. The fence is longer than any row of backticks in the :OrderText:. An example is [resources/issue.md](resources/issue.md).
+
+- The title of an issue is the first line of the :OrderText:, cut off with `…` after 80 characters.
+
+- :OrderDesk: calls the GitHub REST API at `https://api.github.com` as an installation of its GitHub App: a JWT signed with RS256, `GET /app` for the name of the app, `GET /repos/<GITHUB_REPOSITORY>/installation`, and `POST /app/installations/<id>/access_tokens` for a token limited to :OrderRepository: and to `issues: write`. The token is used again until 5 minutes before it expires. The environment variable `GITHUB_API_URL` replaces the address in tests.
+
+- The issues are listed with `state=all` and `creator=<name of the app>[bot]`, 100 at a time, all pages. Pull requests, and issues of anyone else, are left out.
+
+- No answer from GitHub within 10 seconds, and any status other than 2xx, is a failure.
+
+- The list of GitHub can be a few seconds old. What :OrderDesk: itself created or closed in the last 60 seconds counts, also when the list does not have it yet.
+
+- The requests of one user that create or cancel an :Order: are handled one after the other.
+
 - `package.json` has the dev dependency `jsdom`, for the tests.
 
-- An :Order: is never logged.
+- An :OrderText:, a key and a token are never logged.
 
 - :UnitTests: use Vitest and sit next to the code they test as `*.test.ts`.
 
@@ -54,7 +90,9 @@ description: Order desk - the page where users order changes to Shortee from the
 
 - :ConformanceTests: are `*.test.ts` files run with Vitest. Each starts :OrderDesk: with `node dist/server.js` in the working directory of the test run, on a free port, and stops it at the end.
 
-- :ConformanceTests: send the header `Shortee-User: %C5%BDiga%20Novak`, unless the scenario says otherwise, and must not access the internet.
+- :ConformanceTests: send the headers `Shortee-User: %C5%BDiga%20Novak` and `Shortee-User-Id: ziga00000001`, unless the scenario says otherwise, and must not access the internet.
+
+- :ConformanceTests: use a local HTTP server of their own as GitHub, with no issues at the start. It accepts only requests signed with the key of the app or with a token it gave.
 
 - :ConformanceTests: that need the script of a page run the page in `jsdom`.
 
@@ -63,27 +101,18 @@ description: Order desk - the page where users order changes to Shortee from the
 ***functional specs***
 
 # order-form
-`GET /_/factory` is a page with a form where a user writes an :Order:.
+`GET /_/factory` is a page with a form where a user writes an :OrderText:.
 - The title is `Shortee factory`. The header has the link `Shortee factory` to `/_/factory` on the left, and :UserName: and the button `log out` on the right, in 14 px `#52525b` text, the button underlined.
 - `log out` sends `POST /_/logout`, which the server in front of :OrderDesk: answers.
 - A :UserName: that does not fit on the line is cut off with an ellipsis; `log out` always shows whole.
 - The level-1 heading is `What would you like to change in Shortee?`
 - The form has one text area (`order`, required, at most 2000 characters) without a placeholder, and the button `Order it`, sent to `POST /_/factory`.
+- Right below the text area is, in 14 px `#52525b` text, `Your order will be public on GitHub. Don't include personal information.`
 - At the bottom is the link `back to Shortee` to `/`.
-- A request without a :UserName:, or with one that cannot be decoded, gets HTTP 403 with the text `Not logged in.`
+- A request without a :UserName: or a :UserId:, or with one that is not valid, gets HTTP 403 with the text `Not logged in.`
+- When one of :GitHubSettings: is missing or the key cannot be read, the response is HTTP 503: a page with the header and the text `Orders are not set up yet.`
 - Any other path, and any method other than `GET` and `POST`, gets HTTP 404 with the text `Page not found.`
 - Responses are not cached, cannot be shown in a frame, and allow only their own scripts and styles.
-
-# show-order
-`POST /_/factory` with the field `order` answers with a page that shows the :Order: as the user wrote it, with its line breaks, under the level-1 heading `Your order`. It is not stored or sent anywhere.
-- The header and the link `back to Shortee` are the same as on the form.
-- Below the :Order: is the button `change order`.
-- An empty `order`, also one of only whitespace, gets HTTP 400: the form with the message `Describe what you would like to change.`
-- A longer one than an :Order: can be gets HTTP 400: the form with what was entered and the message `Use at most 2000 characters.`
-- A request body of more than 100 kB gets HTTP 413 with the text `The order is too long.`
-
-# change-order
-`change order` opens the form again with the :Order: in the text area: it sends `POST /_/factory` with the :Order: in `order` and `edit=1`, and the response is HTTP 200.
 
 # use-idea
 Below the text area, on the left, are the text `For example:` and 3 different :Idea: texts, picked at random at each request. One click on an :Idea: puts it in the text area.
@@ -93,3 +122,31 @@ Below the text area, on the left, are the text `For example:` and 3 different :I
 - When the text area has any other text than one of these 3 :Idea: texts, they and `For example:` are hidden. They are shown again when it is empty.
 - It is the same on every device.
 - Without scripts they are not shown, and the form works.
+
+# place-order
+`POST /_/factory` with the field `order` creates an :Order: of the user with this :OrderText:, and redirects (HTTP 303) to `/_/factory`. The issue gets no labels, and neither :UserName: nor anything else about the user except the :UserId:.
+- An empty `order`, also one of only whitespace, gets HTTP 400: the form with the message `Describe what you would like to change.`
+- A longer one than an :OrderText: can be gets HTTP 400: the form with what was entered and the message `Use at most 2000 characters.`
+- When GitHub fails, the response is HTTP 502: the form with what was entered and the message `Your order could not be sent. Try again.`
+- A request body of more than 100 kB gets HTTP 413 with the text `The order is too long.`
+
+# open-order
+A user has at most one :Order: that is `waiting`. As long as they have one, `GET /_/factory` shows it instead of the form.
+- The level-1 heading is `Your orders`. Below it is the :Order:: on one line `Order #<number>`, e.g. `Order #125`, and its `status`, and below them its `text`, as the user wrote it, with its line breaks.
+- `POST /_/factory` then creates nothing. The response is HTTP 409: the same page with, below the heading, the message `You already have an order. Cancel it to order something else.`
+- Of several requests at the same time, only one creates an :Order:.
+- :Order: items of other users are never shown and do not count.
+- When GitHub fails, the response to `GET /_/factory` is HTTP 502: a page with the header and the text `Your orders could not be loaded. Try again.`
+
+# cancel-order
+Below an :Order: that is `waiting` is the button `cancel order`, underlined, in 14 px `#52525b` text. It sends `POST /_/factory/cancel` with the number of the issue in `number`, which closes the issue as not planned and redirects (HTTP 303) to `/_/factory`.
+- Before it is sent, a dialog asks `Cancel this order?`, with the buttons `No, keep it` and `Yes, cancel it`. Only `Yes, cancel it` sends it; `No, keep it` and the Esc key close the dialog.
+- Without scripts it is sent without the dialog.
+- When the user has no :Order: with this `number` that is `waiting`, nothing is closed and the response is the same redirect.
+- When GitHub fails, the response is HTTP 502: the page of the :Order: with, below the heading, the message `Your order could not be cancelled. Try again.` When it could not list the issues, the page has only this message.
+
+# earlier-orders
+The :Order: items of the user that are `done` or `cancelled` are listed, the newest first: below the form under the level-2 heading `Your orders`, or right below the :Order: that is `waiting`, in the same list.
+- Each has `Order #<number>`, its `status` and its `text`, like the one that is `waiting`, but the `text` is cut off with an ellipsis after 3 lines.
+- Below the form, a user without such :Order: items sees no heading `Your orders`.
+- They are shown on every page with the form or with an :Order:, also with a message, unless GitHub could not list them.

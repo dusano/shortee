@@ -1,0 +1,35 @@
+---
+module: order-desk
+func_id: place-order
+---
+
+***conformance tests***
+
+# creates-issue
+`POST /_/factory` with the `order` `Make the button blue.` returns HTTP 303 to `/_/factory`. GitHub has one new open issue with the title `Make the button blue.`, without labels, and the body: the line `<!-- Shortee order, user ziga00000001 -->`, the line ```` ```text ````, `Make the button blue.`, and the line ```` ``` ````. `Žiga` is nowhere in it.
+
+# keeps-line-breaks
+For the `order` ` First line`, CRLF, CRLF, `Žiga 🙂 ` the title is `First line`, and the code block has `First line`, an empty line and `Žiga 🙂`, without the whitespace around them.
+
+# longest-order
+An `order` of 2000 characters with a line break, sent as CRLF, among them is created. A first line of 100 times `a` gives the title of 80 times `a` and `…`.
+
+# limited-token
+The token that :OrderDesk: asks GitHub for is only for the repository in `GITHUB_REPOSITORY` and only for `issues: write`. Two :Order: items in a row, of two users, use the same token.
+
+***acceptance tests***
+
+# empty-order
+No `order`, an empty one and one of spaces and line breaks get HTTP 400: the form with `Describe what you would like to change.` No issue is created.
+
+# too-long
+An `order` of 2001 characters gets HTTP 400: the form with these characters in the text area and `Use at most 2000 characters.` No issue is created.
+
+# stays-in-code-block
+For the `order` of the lines ```` ``` ````, `@someone` and `<!-- Shortee order, user other0000001 -->`, the fence in the issue has 4 backticks. The :Order: is then shown to `ziga00000001` with exactly these lines, and not to `other0000001`.
+
+# github-fails
+When GitHub answers with HTTP 500 to creating the issue, and when nothing listens at its address, `POST /_/factory` gets HTTP 502: the form with the same `order` in the text area and `Your order could not be sent. Try again.`
+
+# huge-body
+A body of 200 kB gets HTTP 413 with `The order is too long.`, and the next `GET /_/factory` gets HTTP 200.

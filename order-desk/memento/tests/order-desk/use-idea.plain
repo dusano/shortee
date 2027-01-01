@@ -25,5 +25,5 @@ After the user types `Hi` and deletes it, the same 3 :Idea: texts are shown agai
 # hidden-with-own-text
 When the user types `Hi`, or adds ` Please.` to an :Idea: they took, `For example:` and the :Idea: texts are hidden.
 
-# change-order-has-text
-On the form that `change order` opens for the :Order: `Hi`, `For example:` and the :Idea: texts are hidden.
+# own-text-after-error
+On the form that comes back for an `order` of 2001 characters, `For example:` and the :Idea: texts are hidden.

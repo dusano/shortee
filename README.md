@@ -185,8 +185,9 @@ A fork needs no router. For one, see [docs/deploy-railway.md](docs/deploy-railwa
 
 Users who are logged in to [shortee.me](https://shortee.me) order changes to Shortee at `/_/factory`. These pages are the
 order desk, with a memento of its own in [`order-desk/memento/`](order-desk/memento/order-desk.plain). It belongs to the
-factory, not to Shortee: an order never changes it, only developers do, with a pull request. For now it only shows the
-order back to the user.
+factory, not to Shortee: an order never changes it, only developers do, with a pull request. Each order becomes an
+issue of this repository, and a user has one open order at a time. The issues get no `factory:build`, so nothing is built
+from them yet.
 
 It is deployed like the router, by
 [`order-desk-production`](.github/workflows/order-desk-production.yml), as the image

@@ -1,0 +1,35 @@
+---
+module: order-desk
+func_id: cancel-order
+---
+
+***conformance tests***
+
+# closes-issue
+Sending the form of `cancel order` for an :Order: returns HTTP 303 to `/_/factory`. The issue is closed on GitHub as not planned, and `GET /_/factory` has the form.
+
+# asks-first
+A click on `cancel order` opens the dialog `Cancel this order?` with the buttons `No, keep it` and `Yes, cancel it`. Nothing is sent.
+
+# keep-it
+A click on `cancel order` and then on `No, keep it` closes the dialog. Nothing is sent.
+
+# yes-cancel-it
+A click on `cancel order` and then on `Yes, cancel it` sends the form once, with the number of the :Order:.
+
+# order-again
+After cancelling, `POST /_/factory` with another `order` returns HTTP 303, and `GET /_/factory` shows the new :Order:.
+
+# not-in-list-yet
+When the list of GitHub still has the issue as open, `GET /_/factory` right after cancelling has the form.
+
+***acceptance tests***
+
+# order-of-someone-else
+`POST /_/factory/cancel` of `other0000001` with the number of the :Order: of `ziga00000001` returns HTTP 303 to `/_/factory`, and the issue stays open.
+
+# nothing-to-cancel
+`POST /_/factory/cancel` with the number of a cancelled :Order:, with `number` `x`, and without `number` returns HTTP 303 to `/_/factory`. No issue changes.
+
+# github-fails
+When GitHub answers with HTTP 500 to closing the issue, the response is HTTP 502: the page of the :Order: with `Your order could not be cancelled. Try again.`

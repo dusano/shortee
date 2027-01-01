@@ -11,7 +11,19 @@ With the `shortee_user` of `Ana`, `GET /_/factory?a=1` and `POST /_/factory` wit
 # paths
 With the `shortee_user` of `Ana`, `GET /_/factory/more` reaches :OrderDesk: and not :Shortee:, and `GET /_/factory2` reaches :Shortee: and not :OrderDesk:.
 
+# sends-user-id
+With the `shortee_user` of `Ana`, `GET /_/factory` reaches :OrderDesk: with a `Shortee-User-Id` of 12 characters, each one of `a`-`z`, `0`-`9`. It is the same after :Router: is started again, and another :User: has a different one.
+
+# id-not-for-shortee
+With the `shortee_user` of `Ana`, `GET /` reaches :Shortee: without `Shortee-User-Id`.
+
+# user-without-id
+For a :User: whose line in `users.jsonl` has no `id`, `GET /_/factory` reaches :OrderDesk: with a `Shortee-User-Id`. It is the same after :Router: is started again.
+
 ***acceptance tests***
+
+# id-from-client
+`GET /_/factory` and `GET /` with the `shortee_user` of `Ana` and the header `Shortee-User-Id: eve` arrive without `eve`: at :OrderDesk: with only the `id` of `Ana`, and at :Shortee: without `Shortee-User-Id`.
 
 # not-logged-in
 `GET` and `POST /_/factory` without a cookie, also with the header `Shortee-User: Eve`, get HTTP 403 with `To change Shortee, open the login link from your email.`, `Cache-Control: no-store` and a `Content-Security-Policy` with `default-src 'none'`. They reach neither :OrderDesk: nor :Shortee:.

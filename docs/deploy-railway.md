@@ -160,6 +160,24 @@ is a third service in the same project. Without it, `/_/factory` answers that it
    package `<repo>-order-desk`. If it is private, Railway cannot pull it and the job `deploy` fails: make the package
    public, like the app's, and re-run the failed job. After that, each merge that changes `order-desk/memento/` deploys it.
 
+5. **Let it create issues.** Each order is an issue, which the order desk creates as a GitHub App. Until this is set up, the
+   page says so.
+   1. On GitHub: your **Settings** → **Developer settings** → **GitHub Apps** → **New GitHub App**. Give it a name, which
+      everyone sees as the author of the issues, and the public address as its homepage. Under **Webhook**, turn off
+      **Active**. Under **Repository permissions**, set **Issues** to **Read and write**, and nothing else. Keep
+      **Only on this account**.
+   2. On the page of the app, note the **App ID**, and **Generate a private key**: the browser downloads a `.pem` file.
+   3. **Install App** → your account → **Only select repositories** → this repository.
+   4. Add these variables to the service `order-desk` in Railway, and deploy them:
+
+      | Variable | Value |
+      |---|---|
+      | `GITHUB_REPOSITORY` | `<owner>/<repo>` |
+      | `GITHUB_APP_ID` | the App ID |
+      | `GITHUB_APP_PRIVATE_KEY` | the key as one line; `base64 -i <file>.pem \| tr -d '\n' \| pbcopy` copies it on a Mac |
+
+   5. Delete the `.pem` file. If the key is lost or leaks, generate a new one on the page of the app and delete the old one.
+
 The workflow checks that Railway runs the new version and that the public address answers. It cannot open `/_/factory`,
 which needs a login: open it yourself after the first deployment.
 
