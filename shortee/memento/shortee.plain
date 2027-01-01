@@ -17,7 +17,7 @@ base:
 
 - :ShortenForm: is the form on the home page, below the hero, with browser autocomplete off.
   - URL field: label `URL` followed by a red `*`, input named `url`, type `url`, required
-  - a `Acortar` button in :PrimaryColor:, right-aligned
+  - a `Shorten it` button in :PrimaryColor:, right-aligned
 
 - :ResultArea: is the area below the hero, and below :ShortenForm: when the page has it, that shows the outcome of the last submission.
 
@@ -60,27 +60,27 @@ base:
 
 # create-short-url
 `GET /` shows :ShortenForm: below the hero, with the URL field empty and :ResultArea: empty; submitting it with a valid URL stores a new :ShortUrl:.
-- While a submission is pending, the `Acortar` button is disabled and shows a spinner.
+- While a submission is pending, the `Shorten it` button is disabled and shows a spinner.
 - `url` is the URL field value with surrounding whitespace removed.
 - `alias` is a new :GeneratedAlias: that no :ShortUrl: has yet.
-- :ResultArea: shows a success :Alert: `¡Tu nueva URL se ha creado correctamente!`.
+- :ResultArea: shows a success :Alert: `Your new URL has been created successfully!`.
 - The page with the success :Alert: does not contain :ShortenForm:.
 
 # validate-input
 :ShortenForm: rejects an invalid URL field value: nothing is stored, and the page still shows :ShortenForm:, with the submitted value in the URL field.
-- A value that, after removing surrounding whitespace, is not an absolute URL starting with `http://` or `https://`, in upper or lower case: :ResultArea: stays empty, the message `La URL no tiene un formato válido` shows in red under the URL field, and the URL field has `aria-invalid="true"` and a red outline.
-- A URL whose origin equals :BaseUrl:: :ResultArea: shows an error :Alert: `Host no válido`.
+- A value that, after removing surrounding whitespace, is not an absolute URL starting with `http://` or `https://`, in upper or lower case: :ResultArea: stays empty, the message `URL does not have a valid format` shows in red under the URL field, and the URL field has `aria-invalid="true"` and a red outline.
+- A URL whose origin equals :BaseUrl:: :ResultArea: shows an error :Alert: `Invalid host`.
 
 # result-urls
-Below the success :Alert:, :ResultArea: shows two entries, separated by horizontal rules, under a visually hidden level-2 heading `Resultado de la URL acortada`.
-- A level-3 heading `URL original`, then a link to the stored `url`, with the URL as its text.
-- A level-3 heading `URL nueva`, then a link to the :ShortenedUrl:, with the URL as its text.
+Below the success :Alert:, :ResultArea: shows two entries, separated by horizontal rules, under a visually hidden level-2 heading `Shortened URL Result`.
+- A level-3 heading `Old URL`, then a link to the stored `url`, with the URL as its text.
+- A level-3 heading `New URL`, then a link to the :ShortenedUrl:, with the URL as its text.
 - Each link opens in a new tab with `rel="noopener noreferrer"` and ends with an external-link icon.
-- Under each link: `<n> caracteres`, where `<n>` is the length of that URL.
-- The `URL nueva` entry has a small outlined `Copiar` button with a copy icon. Clicking it puts the :ShortenedUrl: on the clipboard; the button then reads `Copiado` with a check icon for 2 seconds, and `Copiar` again after.
+- Under each link: `<n> characters`, where `<n>` is the length of that URL.
+- The `New URL` entry has a small outlined `Copy` button with a copy icon. Clicking it puts the :ShortenedUrl: on the clipboard; the button then reads `Copied` with a check icon for 2 seconds, and `Copy` again after.
 
 # redirect-alias
-`GET /<alias>` for a :ShortUrl: returns HTTP 308 with the `Location` header set to its `url`; when no :ShortUrl: has that alias, it returns the same HTTP 404 `Página no encontrada` page as any unknown path.
+`GET /<alias>` for a :ShortUrl: returns HTTP 308 with the `Location` header set to its `url`; when no :ShortUrl: has that alias, it returns the same HTTP 404 `Page not found` page as any unknown path.
 
 # keep-links
 Every :ShortUrl: outlives the running :App:: after a restart, or once another version of :App: replaces it, `GET /<alias>` still redirects to its `url`.
@@ -89,7 +89,7 @@ Every :ShortUrl: outlives the running :App:: after a restart, or once another ve
 - When a :ShortUrl: cannot be stored, the response is HTTP 500 without a :ShortenedUrl:, and :App: keeps running.
 
 # shorten-another
-After a successful submission, :ResultArea: ends with a link `Acortar otra` to `/`, below the `URL nueva` entry.
+After a successful submission, :ResultArea: ends with a link `Shorten another` to `/`, below the `New URL` entry.
 - It opens in the same tab.
-- It looks like the `Acortar` button: in :PrimaryColor:, right-aligned.
+- It looks like the `Shorten it` button: in :PrimaryColor:, right-aligned.
 - It is not shown on `GET /` or after a rejected submission.

@@ -6,10 +6,10 @@ func_id: change-shortee
 ***conformance tests***
 
 # link-in-header
-`GET /` with `Shortee-User: Ana` has in the `<header>` the link `Shortee` and then a link `cambiar Shortee` to `/_/factory`, and no other text.
+`GET /` with `Shortee-User: Ana` has in the `<header>` the link `Shortee` and then a link `change Shortee` to `/_/factory`, and no other text.
 
 # link-on-other-pages
-`GET /no/such/page` with `Shortee-User: Ana` returns HTTP 404 and has a link `cambiar Shortee` in the `<header>`.
+`GET /no/such/page` with `Shortee-User: Ana` returns HTTP 404 and has a link `change Shortee` in the `<header>`.
 
 # not-logged-in
 On `GET /` without `Shortee-User`, the `<header>` has no text other than `Shortee`.
