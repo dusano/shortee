@@ -17,6 +17,9 @@ After a login as `eve@example.com`, who is not in `ADMIN_EMAILS`, `GET /admin` r
 # log-out
 `POST /admin/logout` returns `You are logged out.` with a link to `/admin/login`, and removes the cookie `admin_session`.
 
+# own-styles-allowed
+`GET /admin` after a login as an admin has one `<style>` element. The `Content-Security-Policy` has the SHA-256 hash of its content in `style-src`, and no `'unsafe-inline'`.
+
 ***acceptance tests***
 
 # changed-session
