@@ -24,7 +24,9 @@ description: Router - passes requests to Shortee, logs users in, and has an admi
 
 - :LoginLink: of a :User: is `PUBLIC_URL`, `/`, and its `code`, e.g. `https://shortee.me/q7Xk2Z`. It is permanent.
 
-- :UserCookie: is the cookie `shortee_user`. It holds the `code` of the :User: who logged in, and is valid for 365 days.
+- :UserCookie: is the cookie `shortee_user`. It holds the `code` of the :User: who logged in, and is valid for 365 days, until the :User: is removed.
+
+- :UserHeader: is the request header `Shortee-User`. It tells :Shortee: the `email` of the :User: who is logged in, percent-encoded as UTF-8; letters, digits, `@`, `.`, `-`, `_` and `+` stay as they are, e.g. `visitor@example.com`.
 
 - :EmailSettings: are the environment variables for sending email with Resend:
   - `RESEND_API_KEY`: the key of the Resend account
@@ -56,7 +58,7 @@ description: Router - passes requests to Shortee, logs users in, and has an admi
 
 - Emails are sent with one `POST` to `https://api.resend.com/emails`, with `RESEND_API_KEY` as the bearer token and the JSON fields `from`, `to`, `subject` and `text`. Any status other than 2xx, and no answer within 10 seconds, is a failure. The environment variable `EMAIL_API_URL` replaces this address in tests.
 
-- The page `/_/me` has the colors of :Shortee:: background `#090909`, text `#fafafa`, links `#e0ff6e`. Its CSS is allowed in the same way as that of the admin pages.
+- The page `Page not found.` of a :LoginLink: has the colors of :Shortee:: background `#090909`, text `#fafafa`. Its CSS is allowed in the same way as that of the admin pages.
 
 - Secrets, codes and tokens are never logged.
 
@@ -75,8 +77,8 @@ description: Router - passes requests to Shortee, logs users in, and has an admi
 ***functional specs***
 
 # pass-requests
-:Router: passes every request to :Shortee: and answers with the response of :Shortee:, except requests to the paths that :Router: answers itself, which never reach :Shortee:: `/admin`, paths that start with `/admin/`, `/_/me`, and the path of each :LoginLink:, also of a removed :User:.
-- The method, the path with its query, the headers and the body of the request stay the same, except that `Host` is the host of `SHORTEE_URL` and :UserCookie: is removed.
+:Router: passes every request to :Shortee: and answers with the response of :Shortee:, except requests to the paths that :Router: answers itself, which never reach :Shortee:: `/admin`, paths that start with `/admin/`, and the path of each :LoginLink:, also of a removed :User:.
+- The method, the path with its query, the headers and the body of the request stay the same, except that `Host` is the host of `SHORTEE_URL`, :UserCookie: is removed, and :UserHeader: comes only from :Router:.
 - The status, the headers and the body of the response stay the same; a redirect is passed on, not followed.
 - Headers about a single connection, such as `Connection` and those it names, are not passed on in either direction; `Content-Length` always is, even when `Connection` names it.
 - When :Shortee: cannot be reached, the response is HTTP 502 with the text `Shortee is not available.`
@@ -126,9 +128,13 @@ The page `GET /admin` shows an admin a table of all :User: items that are not re
 - The response to each button is the admin page with the message.
 
 # user-login
-Opening a :LoginLink: with `GET` logs the :User: in, every time: it sets :UserCookie: and `lastLoginAt`, and redirects (HTTP 302) to `/_/me`.
+Opening a :LoginLink: with `GET` logs the :User: in, every time: it sets :UserCookie: and `lastLoginAt`, and redirects (HTTP 302) to `/`.
 - A login also succeeds when `lastLoginAt` cannot be stored.
-- `GET /_/me` is an HTML page with the text `You are logged in as <email>.` and a link `Open Shortee` to `/`. Without a valid :UserCookie: it has the text `You are not logged in.`, with HTTP 403.
-- Once a :User: is removed, their :LoginLink: gets HTTP 404 with the text `Page not found.`, and their :UserCookie: is not valid. Another method than `GET` on a :LoginLink: or on `/_/me` gets the same 404.
+- Once a :User: is removed, their :LoginLink: gets HTTP 404 with the text `Page not found.` Another method than `GET` on a :LoginLink: gets the same 404.
 - :UserCookie: is `HttpOnly`, `Secure` and `SameSite=Lax`, with the path `/`. It gives no access to `/admin`.
 - These responses are not cached, cannot be shown in a frame, and allow no scripts.
+
+# user-header
+Each request with a valid :UserCookie: that :Router: passes to :Shortee: has one :UserHeader:, with the `email` of that :User:.
+- Without a valid :UserCookie: the request has no :UserHeader:.
+- A :UserHeader: that the client sends never reaches :Shortee:.
