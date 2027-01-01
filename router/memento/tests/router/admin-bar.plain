@@ -1,0 +1,16 @@
+---
+module: router
+func_id: admin-bar
+---
+
+***conformance tests***
+
+# bar-on-every-page
+Each of these pages has the title `Shortee admin` and exactly one level-1 heading, `Shortee admin`, before all other text of its body:
+- `GET /admin` after a login as an admin, and after a login as another account
+- the page after `POST /admin/logout`
+- the page with `Login failed.`, after a return from Google with `error=access_denied`
+- the page with `Page not found.`, at `GET /admin/other`
+- the page with `The admin page is not set up.`, without `ADMIN_EMAILS`
+
+***acceptance tests***

@@ -32,6 +32,10 @@ description: Router - passes requests to Shortee, and has an admin page.
 
 - The signature of :AdminSession: is compared in constant time. The email is escaped in HTML.
 
+- The look of the admin pages is defined by [resources/DESIGN.md](resources/DESIGN.md).
+
+- The CSS of the admin pages is one `<style>` element in each page; the `Content-Security-Policy` allows it by its SHA-256 hash, without `'unsafe-inline'`.
+
 - Secrets, codes and tokens are never logged.
 
 - :UnitTests: use Vitest and sit next to the code they test as `*.test.ts`.
@@ -70,4 +74,8 @@ An admin logs in with a Google account at `/admin/login`.
 - For another email, the response is HTTP 403 with the text `You are not an admin.`, the email and the button `Log out`.
 - `Log out` sends `POST /admin/logout`, which removes :AdminSession: and answers with the text `You are logged out.` and a link to `/admin/login`.
 - Any other method or path below `/admin` gets HTTP 404 with the text `Page not found.`
-- Responses under `/admin` are not cached, cannot be shown in a frame, and allow no scripts.
+- Responses under `/admin` are not cached, cannot be shown in a frame, and allow no scripts and only their own styles.
+
+# admin-bar
+Every HTML page under `/admin`, also an error page and the page after `Log out`, starts with a bar that holds the level-1 heading `Shortee admin`.
+- The title of these pages is `Shortee admin`.
