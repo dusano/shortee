@@ -12,7 +12,7 @@ func_id: user-logout
 After `POST /_/logout`, opening the same :LoginLink: returns HTTP 302 to `/` and sets `shortee_user` again.
 
 # other-browser-stays-logged-in
-After `POST /_/logout` with the `shortee_user` of `visitor@example.com`, `GET /` with the same cookie from another browser still reaches :Shortee: with `Shortee-User: visitor@example.com`.
+After `POST /_/logout` with the `shortee_user` of `Ana`, `GET /` with the same cookie from another browser still reaches :Shortee: with `Shortee-User: Ana`.
 
 ***acceptance tests***
 

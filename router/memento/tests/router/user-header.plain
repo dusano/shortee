@@ -5,11 +5,11 @@ func_id: user-header
 
 ***conformance tests***
 
-# email-reaches-shortee
-After `visitor@example.com` logs in with their :LoginLink:, `GET /` and `POST /` with the `shortee_user` they got reach :Shortee: with `Shortee-User: visitor@example.com` and without `shortee_user`.
+# name-reaches-shortee
+After a :User: with the name `Ana` logs in with their :LoginLink:, `GET /` and `POST /` with the `shortee_user` they got reach :Shortee: with `Shortee-User: Ana` and without `shortee_user`. Their email is in no header.
 
-# email-is-encoded
-For the :User: `jörg+1@example.com`, `GET /` reaches :Shortee: with `Shortee-User: j%C3%B6rg+1@example.com`.
+# name-is-encoded
+For a :User: with the name `Žiga Novak`, `GET /` reaches :Shortee: with `Shortee-User: %C5%BDiga%20Novak`.
 
 # not-logged-in
 `GET /` without a cookie reaches :Shortee: without `Shortee-User`.
@@ -17,10 +17,13 @@ For the :User: `jörg+1@example.com`, `GET /` reaches :Shortee: with `Shortee-Us
 ***acceptance tests***
 
 # header-from-client
-`GET /` with the header `Shortee-User: eve@example.com` reaches :Shortee: without `Shortee-User`; with the `shortee_user` of `visitor@example.com` as well, it arrives with only `visitor@example.com` in it.
+`GET /` with the header `Shortee-User: Eve` reaches :Shortee: without `Shortee-User`; with the `shortee_user` of `Ana` as well, it arrives with only `Ana` in it.
 
 # removed-user
 After the :User: is removed, `GET /` with their `shortee_user` reaches :Shortee: without `Shortee-User`.
+
+# no-name-yet
+`GET /` with the `shortee_user` of a :User: without a `name`, who logged in before there were names, reaches :Shortee: without `Shortee-User`.
 
 # unknown-code
 `GET /` with a `shortee_user` that is no `code` reaches :Shortee: without `Shortee-User`.

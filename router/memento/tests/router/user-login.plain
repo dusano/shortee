@@ -6,7 +6,7 @@ func_id: user-login
 ***conformance tests***
 
 # link-logs-in
-`GET` on a :LoginLink: returns HTTP 302 to `/` and sets `shortee_user`.
+`GET` on the :LoginLink: of a :User: who entered the name `Ana` returns HTTP 302 to `/` and sets `shortee_user`.
 
 # link-works-again
 Opening the same :LoginLink: a second time, without a cookie, returns HTTP 302 to `/` and sets `shortee_user` again.
@@ -20,13 +20,13 @@ The path of a :LoginLink: does not reach :Shortee: after the :User: is added. A 
 ***acceptance tests***
 
 # removed-user
-After the :User: is removed, their :LoginLink: gets HTTP 404 with `Page not found.` and does not reach :Shortee:.
+After the :User: is removed, `GET` and `POST` on their :LoginLink: get HTTP 404 with `Page not found.` and do not reach :Shortee:.
 
 # no-admin-access
 The `shortee_user` of a :User: whose email is in `ADMIN_EMAILS` gets HTTP 302 to `/admin/login` at `GET /admin`.
 
 # other-method
-`POST` on a :LoginLink: gets HTTP 404 and sets no cookie.
+`PUT` on a :LoginLink: gets HTTP 404 and sets no cookie.
 
 # protective-headers
-The responses of a :LoginLink:, also of a removed :User:, have `Cache-Control: no-store` and a `Content-Security-Policy` with `default-src 'none'` and `frame-ancestors 'none'`.
+The responses of a :LoginLink:, also the intro page and those of a removed :User:, have `Cache-Control: no-store` and a `Content-Security-Policy` with `default-src 'none'` and `frame-ancestors 'none'`.
