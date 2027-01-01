@@ -4,7 +4,7 @@
 //   issue. That person is the starter. The order desk (the GitHub App in ORDER_DESK_APP) can add it too, to an issue that it
 //   created from the order of a user; no other bot can.
 // - The label factory:ship on an issue: the factory merges its pull request and deploys it. The issue author, the starter
-//   and the developers can ship; for anyone else, or when there is nothing to ship, the factory removes the label and says
+//   and the developers can ship, and the order desk its own orders, when their user confirms; for anyone else, or when there is nothing to ship, the factory removes the label and says
 //   why.
 // - A comment on an issue that waits for answers (factory:needs-answers): the next round of the triage.
 // - A comment on the open pull request of the factory, or on its issue: a revision round.
@@ -120,6 +120,7 @@ async function main() {
     const actor = event.sender.login;
     const label = event.label?.name;
     const isDeveloper = isIn(developers, actor);
+    const isOrder = same(orderDesk, actor) && same(orderDesk, issue.user.login);
 
     if (event.action === 'unlabeled') {
       if (label !== LABELS.developer.name) skip(`Removing the label ${label} starts nothing.`);
@@ -140,7 +141,6 @@ async function main() {
     };
 
     if (label === LABELS.build.name) {
-      const isOrder = same(orderDesk, actor) && same(orderDesk, issue.user.login);
       const role = isOrder ? 'the order desk' : await roleOf(actor);
       console.log(`${actor}: ${role}`);
       if (!isOrder && !ROLES_THAT_CAN_LABEL.includes(role)) {
@@ -179,7 +179,7 @@ async function main() {
       if (!isDeveloper && !same(actor, issue.user.login) && !same(actor, starter)) {
         await refuse(`Only the issue author (${issue.user.login}), the starter (${starter}) and developers (people with write access to this repository) can ship it.`);
       }
-      if (!ROLES_THAT_CAN_LABEL.includes(await roleOf(actor))) {
+      if (!isOrder && !ROLES_THAT_CAN_LABEL.includes(await roleOf(actor))) {
         await refuse(`${actor} can no longer add labels in this repository.`);
       }
       const pull = await factoryPull(issue.number);

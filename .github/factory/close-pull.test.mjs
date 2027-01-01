@@ -16,11 +16,11 @@ function run(t, script, args, world = {}, event) {
   const dir = mkdtempSync(path.join(tmpdir(), 'close-'));
   t.after(() => rmSync(dir, { recursive: true }));
   const file = (name) => path.join(dir, name);
-  const w = { state: 'closed', labels: ['factory:build'], pull: true, repo: 'o/r', reason: 'not_planned', merged: [], ...world };
+  const w = { state: 'closed', labels: ['factory:build'], pull: true, repo: 'o/r', reason: 'not_planned', merged: [], author: 'eva', ...world };
   writeFileSync(file('mock.mjs'), `
     import { appendFileSync } from 'node:fs';
     const w = ${JSON.stringify(w)};
-    const issue = { number: 65, node_id: 'I_65', title: 'T', state: w.state, state_reason: w.reason, user: { login: 'eva' }, labels: w.labels.map((name) => ({ name })) };
+    const issue = { number: 65, node_id: 'I_65', title: 'T', state: w.state, state_reason: w.reason, user: { login: w.author }, labels: w.labels.map((name) => ({ name })) };
     const pull = { number: 66, body: '<!-- factory-issue: 65 -->', head: { ref: 'factory/issue-65', sha: '${SHA}', repo: { full_name: w.repo } } };
     globalThis.fetch = async (url, init = {}) => {
       const p = url.replace('https://api.github.com/repos/o/r', '');
@@ -44,11 +44,11 @@ function run(t, script, args, world = {}, event) {
   const r = spawnSync('node', [path.join(HERE, script), ...args], {
     encoding: 'utf8',
     // NODE_OPTIONS, so that status.mjs, which close-pull.mjs starts, gets the stand-in too.
-    env: { ...process.env, NODE_OPTIONS: `--import ${pathToFileURL(file('mock.mjs')).href}`, GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 'x', GITHUB_RUN_ID: '1', GITHUB_EVENT_NAME: event?.name ?? '', GITHUB_EVENT_PATH: file('event.json'), GITHUB_OUTPUT: file('out') },
+    env: { ...process.env, NODE_OPTIONS: `--import ${pathToFileURL(file('mock.mjs')).href}`, GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 'x', GITHUB_RUN_ID: '1', ORDER_DESK_APP: 'desk', GITHUB_EVENT_NAME: event?.name ?? '', GITHUB_EVENT_PATH: file('event.json'), GITHUB_OUTPUT: file('out') },
   });
   assert.equal(r.status, 0, r.stderr + r.stdout);
   const out = Object.fromEntries(readFileSync(file('out'), 'utf8').trim().split('\n').filter(Boolean).map((l) => l.split(/=(.*)/s).slice(0, 2)));
-  return { out, log: readFileSync(file('log'), 'utf8') };
+  return { out, log: readFileSync(file('log'), 'utf8'), printed: r.stdout.trim() };
 }
 
 test('a closed issue closes its open pull request and stops its jobs', (t) => {
@@ -108,6 +108,22 @@ test('when GitHub refuses the new reason, the rest still happens', (t) => {
   const { out, log } = run(t, 'close-pull.mjs', ['65'], { reason: 'completed', graphql: { errors: [{ message: 'no' }] } });
   assert.match(log, /^PATCH \/pulls\/66 /m);
   assert.equal(out.closed, 'true');
+});
+
+test('an order that is live is closed as completed, no other issue', (t) => {
+  const order = run(t, 'close-order.mjs', ['65'], { state: 'open', author: 'desk[bot]' });
+  assert.equal(order.printed, 'closed');
+  assert.equal(order.log, 'PATCH /issues/65 {"state":"closed","state_reason":"completed"}\n');
+  for (const world of [{ state: 'open' }, { author: 'desk[bot]' }]) {
+    const { printed, log } = run(t, 'close-order.mjs', ['65'], world);
+    assert.deepEqual([printed, log], ['', '']);
+  }
+});
+
+test('the status says for the order desk where the preview is, and why a change was not shipped', (t) => {
+  const state = (args) => JSON.parse(run(t, 'status.mjs', args, { state: 'open' }).log.match(/<!-- factory-state (.*?) -->/)[1].replaceAll('\\"', '"'));
+  assert.equal(state(['--preview', 'https://x.example', '65', '6', 'success', 'online'])[5].preview, 'https://x.example');
+  assert.equal(state(['--if-exists', '--reason', 'outdated', '65', '7', 'escalated', 'not shipped'])[6].reason, 'outdated');
 });
 
 test('nothing starts on a closed issue', (t) => {

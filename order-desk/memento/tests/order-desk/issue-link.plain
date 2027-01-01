@@ -6,7 +6,7 @@ func_id: issue-link
 ***conformance tests***
 
 # links-every-order
-With a cancelled :Order:, one that is `done` and one that is `waiting`, `GET /_/factory` has a link `Order #1`, `Order #2` and `Order #3`, each to the address of its issue on GitHub. Each opens in a new tab, has the icon in it, and is `Order #<number> on GitHub` for screen readers.
+With a cancelled :Order:, one that is `done` and one that is open, `GET /_/factory` has a link `Order #1`, `Order #2` and `Order #3`, each to the address of its issue on GitHub. Each opens in a new tab, has the icon in it, and is `Order #<number> on GitHub` for screen readers.
 
 # below-form
 With only a cancelled :Order:, `GET /_/factory` has below the form the link `Order #1` to its issue.

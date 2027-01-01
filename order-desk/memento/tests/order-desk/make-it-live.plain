@@ -1,0 +1,32 @@
+---
+module: order-desk
+func_id: make-it-live
+---
+
+***conformance tests***
+
+# adds-label
+Sending the form of `Make it live` for an :Order: that is `ready` returns HTTP 303 to `/_/factory`. The issue has the labels `factory:build` and `factory:ship` on GitHub and is open, and `GET /_/factory` shows `going live`.
+
+# asks-first
+A click on `Make it live` opens the dialog `Make this change live?` with `It changes Shortee for everyone.` and the buttons `No, not yet` and `Yes, make it live`. Nothing is sent.
+
+# not-yet
+A click on `Make it live` and then on `No, not yet` closes the dialog. Nothing is sent.
+
+# yes-make-it-live
+A click on `Make it live` and then on `Yes, make it live` sends the form once to `/_/factory/ship`, with the number of the :Order:.
+
+# not-in-list-yet
+When the list of GitHub does not have the label yet, `GET /_/factory` right after `Make it live` shows `going live`.
+
+***acceptance tests***
+
+# not-ready
+`POST /_/factory/ship` with the number of an :Order: that is `being made` returns HTTP 303 to `/_/factory`, and the issue gets no label.
+
+# order-of-someone-else
+`POST /_/factory/ship` of `other0000001` with the number of an :Order: of `ziga00000001` that is `ready` returns HTTP 303 to `/_/factory`, and the issue gets no label.
+
+# github-fails
+When GitHub answers with HTTP 500 to adding the label, the response is HTTP 502: the page of the :Order: with `Your change could not be made live. Try again.`, `Try it` and `Make it live`.

@@ -18,15 +18,21 @@
 // With --detail <line> (repeated), the step gets indented lines under it, such as the modules of a regeneration; a
 // later status of the same step without them removes them. The final comment shows them too.
 //
-// Usage: node status.mjs [--final] [--if-exists] [--detail <line> ...] <number> <step 1-7> <started|success|failure|skipped|waiting|escalated> [note]
+// The order desk reads the state of the steps from the status comment (order-desk/memento). Two flags are for it: with
+// --preview <address>, step ⑥ says where the preview is; with --reason outdated, step ⑦ says that the change was not shipped
+// because the app changed after the run started.
+//
+// Usage: node status.mjs [--final] [--if-exists] [--detail <line> ...] [--preview <address>] [--reason <word>] <number> <step 1-7> <started|success|failure|skipped|waiting|escalated> [note]
 // Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_SERVER_URL, GITHUB_RUN_ID.
 
 const args = process.argv.slice(2);
 const flags = new Set();
 const details = [];
+const extra = {};
 while (args[0]?.startsWith('--')) {
   const flag = args.shift();
   if (flag === '--detail') details.push(String(args.shift() ?? '').replace(/[\r\n]+/g, ' ').slice(0, 300));
+  else if (flag === '--preview' || flag === '--reason') extra[flag.slice(2)] = String(args.shift() ?? '');
   else flags.add(flag);
 }
 const final = flags.has('--final');
@@ -147,7 +153,7 @@ try {
   // The issue was closed while the factory worked on it: nothing waits for a ship, and nobody is told to ship.
   const dropped = state === 'waiting' && item.state === 'closed';
   if (dropped) [state, note] = ['skipped', 'the issue is closed'];
-  steps[step - 1] = { state, note, run: runUrl, ...(details.length ? { details } : {}) };
+  steps[step - 1] = { state, note, run: runUrl, ...(details.length ? { details } : {}), ...extra };
 
   const body = render(steps, item);
   if (existing) {

@@ -31,5 +31,8 @@ When the list of GitHub still has the issue as open, `GET /_/factory` right afte
 # nothing-to-cancel
 `POST /_/factory/cancel` with the number of a cancelled :Order:, with `number` `x`, and without `number` returns HTTP 303 to `/_/factory`. No issue changes.
 
+# going-live
+With an :Order: that is `going live`, `GET /_/factory` has no `cancel order`, and `POST /_/factory/cancel` with its number returns HTTP 303 to `/_/factory`. The issue stays open.
+
 # github-fails
 When GitHub answers with HTTP 500 to closing the issue, the response is HTTP 502: the page of the :Order: with `Your order could not be cancelled. Try again.`

@@ -177,6 +177,18 @@ test('the order desk starts the factory on its own issues, and is the only bot t
   }
 });
 
+test('the order desk ships its own orders, not while a developer has them', (t) => {
+  const world = { events: ORDERED, roles: { ...ROLES, 'desk%5Bbot%5D': 'none' }, orderDesk: 'desk' };
+  const { out, log } = gate(t, 'issues', order('factory:ship'), world);
+  assert.deepEqual([out.go, out.mode, out.pr, out.shipper, log], ['true', 'ship', '66', 'desk[bot]', '']);
+  const handedOver = gate(t, 'issues', order('factory:ship'), { ...world, events: [...ORDERED, add('bot', NEEDS_DEVELOPER)] });
+  assert.equal(handedOver.out.go, 'false');
+  assert.match(handedOver.log, /Not shipped.*This issue is with a developer/);
+  for (const [event, other] of [[order('factory:ship'), { orderDesk: '' }], [order('factory:ship', DESK.login, 'eva'), {}]]) {
+    assert.equal(gate(t, 'issues', event, { ...world, ...other }).out.go, 'false');
+  }
+});
+
 test('a developer ships an order', (t) => {
   const world = { events: ORDERED, roles: ROLES, orderDesk: 'desk' };
   assert.equal(gate(t, 'issues', order('factory:ship', 'dev'), world).out.mode, 'ship');
