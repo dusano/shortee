@@ -92,7 +92,9 @@ All corners are square.
 ## Components
 
 - **Button:** black with lime text.
-- **Table:** full width, text aligned left, a thin `border` line under each row, no vertical lines.
+- **Button in a table:** no fill, black text, a 1px black line around it.
+- **Input:** white, black text, a 1px black line around it, its label above it.
+- **Table:** full width, with a sideways scroll of its own when the window is too narrow, text aligned left, a thin `border` line under each row, no vertical lines.
 
 ## Do's and Don'ts
 

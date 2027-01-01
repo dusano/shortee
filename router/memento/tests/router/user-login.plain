@@ -1,0 +1,35 @@
+---
+module: router
+func_id: user-login
+---
+
+***conformance tests***
+
+# link-logs-in
+`GET` on a :LoginLink: returns HTTP 302 to `/_/me` and sets `shortee_user`. With that cookie, `GET /_/me` has `You are logged in as visitor@example.com.` and a link to `/`.
+
+# link-works-again
+Opening the same :LoginLink: a second time, without a cookie, logs in again.
+
+# link-stays-in-router
+The path of a :LoginLink: does not reach :Shortee: after the :User: is added. A path of 6 letters and digits that is no `code` does.
+
+# cookie-is-protected
+`shortee_user` has `HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/` and `Max-Age=31536000`.
+
+***acceptance tests***
+
+# removed-user
+After the :User: is removed, their :LoginLink: gets HTTP 404 with `Page not found.` and does not reach :Shortee:, and `GET /_/me` with their cookie gets HTTP 403 with `You are not logged in.`
+
+# not-logged-in
+`GET /_/me` without a cookie gets HTTP 403 with `You are not logged in.`
+
+# no-admin-access
+The `shortee_user` of a :User: whose email is in `ADMIN_EMAILS` gets HTTP 302 to `/admin/login` at `GET /admin`.
+
+# other-method
+`POST` on a :LoginLink: gets HTTP 404 and sets no cookie.
+
+# protective-headers
+A :LoginLink: and `/_/me` have `Cache-Control: no-store` and a `Content-Security-Policy` with `default-src 'none'` and `frame-ancestors 'none'`.
