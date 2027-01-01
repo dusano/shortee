@@ -24,6 +24,7 @@ description: Order desk - the page where users order changes to Shortee from the
 
 - :Order: is an issue in :OrderRepository: that the GitHub App of :OrderDesk: created. It belongs to the user with the :UserId: in it.
   - `number`: the number of the issue
+  - `url`: the address of the issue on GitHub, e.g. `https://github.com/dusano/shortee/issues/125`
   - `text`: the :OrderText:
   - `status`: `waiting` while the issue is open, `cancelled` when it is closed as not planned, otherwise `done`
 
@@ -56,7 +57,9 @@ description: Order desk - the page where users order changes to Shortee from the
   - Input fields are white with a 1 px border `#090909`. The main button is `#e0ff6e` with black text and a 1 px border `#090909`, below the field at the right.
   - On a phone, 375 px wide, nothing scrolls sideways.
 
-- The :Order: items are a list that does not look like a text field: a line above each one, no box around it, and no background of its own. `Order #<number>` is bold, 16 px.
+- The :Order: items are a list that does not look like a text field: a line above each one, no box around it, and no background of its own. `Order #<number>` is bold, 16 px. It is underlined only while the pointer is on its link.
+
+- The GitHub icon is [resources/github-icon.html](resources/github-icon.html), part of the page and as it is, in the color of the text, 6 px after the number. The link is at least 40 px high, without moving the text around it.
 
 - The dialog is a modal `<dialog>`, white with a 1 px border `#090909`, at most 400 px wide. `Yes, cancel it` is a main button, `No, keep it` is underlined, in 14 px `#52525b` text, and has the focus.
 
@@ -150,3 +153,7 @@ The :Order: items of the user that are `done` or `cancelled` are listed, the new
 - Each has `Order #<number>`, its `status` and its `text`, like the one that is `waiting`, but the `text` is cut off with an ellipsis after 3 lines.
 - Below the form, a user without such :Order: items sees no heading `Your orders`.
 - They are shown on every page with the form or with an :Order:, also with a message, unless GitHub could not list them.
+
+# issue-link
+`Order #<number>` of every :Order: in the list, also one that is `done` or `cancelled`, is a link to its `url`, followed by the GitHub icon as a part of the link. It opens in a new tab.
+- For screen readers, the link is `Order #<number> on GitHub`.
