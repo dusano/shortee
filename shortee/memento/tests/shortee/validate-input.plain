@@ -6,29 +6,29 @@ func_id: validate-input
 ***conformance tests***
 
 # url-bad-format
-Submitting :ShortenForm: with URL `not a url` shows `URL does not have a valid format` under the URL field.
+Submitting :ShortenForm: with URL `not a url` shows `La URL no tiene un formato válido` under the URL field.
 - The URL textbox has `aria-invalid="true"` and still holds `not a url`.
-- `Your new URL has been created successfully!` is not shown.
+- `¡Tu nueva URL se ha creado correctamente!` is not shown.
 
 # other-scheme-rejected
-Submitting :ShortenForm: with each of the URLs `javascript:alert(1)`, `mailto:someone@example.com`, `file:///etc/hosts` and `ftp://example.com/file` shows `URL does not have a valid format` under the URL field.
+Submitting :ShortenForm: with each of the URLs `javascript:alert(1)`, `mailto:someone@example.com`, `file:///etc/hosts` and `ftp://example.com/file` shows `La URL no tiene un formato válido` under the URL field.
 - The URL textbox has `aria-invalid="true"` and still holds the submitted URL.
-- `Your new URL has been created successfully!` is not shown.
+- `¡Tu nueva URL se ha creado correctamente!` is not shown.
 
 # missing-slashes-rejected
-Submitting :ShortenForm: with URL `http:example.com` shows `URL does not have a valid format` under the URL field.
+Submitting :ShortenForm: with URL `http:example.com` shows `La URL no tiene un formato válido` under the URL field.
 - The URL textbox has `aria-invalid="true"` and still holds `http:example.com`.
-- `Your new URL has been created successfully!` is not shown.
+- `¡Tu nueva URL se ha creado correctamente!` is not shown.
 
 # http-accepted
-Submitting :ShortenForm: with URL `http://example.com/plain` shows `Your new URL has been created successfully!`.
+Submitting :ShortenForm: with URL `http://example.com/plain` shows `¡Tu nueva URL se ha creado correctamente!`.
 
 # upper-case-scheme-accepted
-Submitting :ShortenForm: with URL `HTTPS://example.com/upper` shows `Your new URL has been created successfully!`.
+Submitting :ShortenForm: with URL `HTTPS://example.com/upper` shows `¡Tu nueva URL se ha creado correctamente!`.
 
 # own-host-rejected
-Submitting :ShortenForm: with URL :BaseUrl: followed by `/abc` shows `Invalid host`.
+Submitting :ShortenForm: with URL :BaseUrl: followed by `/abc` shows `Host no válido`.
 - The URL textbox still holds that URL.
-- `Your new URL has been created successfully!` is not shown.
+- `¡Tu nueva URL se ha creado correctamente!` is not shown.
 
 ***acceptance tests***

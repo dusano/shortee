@@ -6,12 +6,12 @@ func_id: keep-links
 ***conformance tests***
 
 # restart-keeps-link
-After creating a short URL for `https://example.com/keep?x=1` and restarting :App:, a `GET` of the `New URL` link's href, without following redirects, returns HTTP 308 with `Location` `https://example.com/keep?x=1`.
+After creating a short URL for `https://example.com/keep?x=1` and restarting :App:, a `GET` of the `URL nueva` link's href, without following redirects, returns HTTP 308 with `Location` `https://example.com/keep?x=1`.
 
 # stored-line
 After creating a short URL for `https://example.com/line`, `links.jsonl` holds exactly one line, ending with a newline: a JSON object with exactly these fields.
 - `type` is `link-created`.
-- `alias` is the last path segment of the `New URL` link's href, and `shortUrl` is that href.
+- `alias` is the last path segment of the `URL nueva` link's href, and `shortUrl` is that href.
 - `url` is `https://example.com/line`.
 - `createdAt` is a UTC time in ISO 8601 with milliseconds and `Z`.
 
