@@ -16,6 +16,15 @@ description: Shared tech stack, runtime settings, and testing setup of the Short
   - success: green text `#15803d` on `#dcfce7`, check-circle icon
   - error: red text `#dc2626` on `#fee2e2`, warning icon
 
+- :Theme: is the set of page colors, either dark or light.
+  - page background: `#090909` in dark, `#ffffff` in light
+  - muted text: `#a1a1aa` in dark, `#52525b` in light
+  - the word `Shortee` in the hero: :PrimaryColor: in dark, `#4d7c0f` in light
+  - red text and red outlines of a form: `#dc2626` in light
+  - all other text, links, and icons outside filled buttons: `#090909` in light
+  - all other borders and horizontal rules: `#71717a` in light
+  - the same in both: :Alert:, and buttons filled with :PrimaryColor:, which have dark text
+
 ***implementation reqs***
 
 - :Implementation: is an Express 5 server in TypeScript (strict mode), run on Node.js 22 and managed with pnpm.
@@ -25,6 +34,8 @@ description: Shared tech stack, runtime settings, and testing setup of the Short
 - Pages are HTML rendered on the server from TypeScript template strings, with every inserted value HTML-escaped; there is no client-side framework.
 
 - Client-side behavior is small inline scripts in the page; icons are inline SVG.
+
+- The script that applies the remembered :Theme: runs in `<head>`; no script is inside `<header>`.
 
 - Styling uses Tailwind CSS v4 classes, compiled by `@tailwindcss/cli` during `pnpm build` into one CSS file that :App: serves itself.
 

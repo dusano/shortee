@@ -11,20 +11,31 @@ Every page has a header and the page content.
 - The `<html>` element has `lang="en"`.
 - The header holds a link with text :AppTitle: to `/`.
 - The header and the page content are centered, at most 640 px wide.
-- The page background is `#090909`.
+- The page has the colors of :Theme:, which is dark by default.
 - The content of the home page `GET /` is the hero:
   - a visually hidden level-1 heading :AppTitle:
-  - the line `Shortee is an open source URL shortener demo.`, with `Shortee` in :PrimaryColor:
+  - the line `Shortee is an open source URL shortener demo.`, with `Shortee` in the color that :Theme: gives it
 - Only the home page, also when it shows the outcome of a form submission, has a `<footer>` after all other page content.
-  - It holds, in centered 14 px `#a1a1aa` text, the disclaimer `Shortee is for demo purposes only.`
+  - It holds, in centered 14 px muted text of :Theme:, the disclaimer `Shortee is for demo purposes only.`
   - It sits at the bottom edge of the browser window when the page is shorter than the window, and after the content when the page is longer; it never covers the content.
 
 # page-not-found
 A request for a path that matches no page returns HTTP 404 and shows an error :Alert: `Page not found` in the page layout.
 
 # change-shortee
-When the request has the header `Shortee-User`, the user is logged in, and every page has a link `change Shortee` to `/_/factory` at the right edge of the header, on the same line as the link :AppTitle:, in underlined 14 px `#a1a1aa` text.
+When the request has the header `Shortee-User`, the user is logged in, and every page has a link `change Shortee` to `/_/factory` at the right edge of the header, on the same line as the link :AppTitle:, in underlined 14 px muted text of :Theme:.
 - The server in front of :App: sends `Shortee-User` only for users who are logged in. Its value is the name of the user, percent-encoded as UTF-8, e.g. `%C5%BDiga%20Novak` for `Žiga Novak`. No page shows the name.
 - The server in front of :App: also answers `/_/factory`; :App: has no such page.
-- Without `Shortee-User`, the header has only the link :AppTitle:.
+- Without `Shortee-User`, the only link and the only visible text in the header is :AppTitle:.
 - A page for a logged-in user has `Cache-Control: private, no-cache`.
+
+# switch-theme
+Every page has in the header, for every visitor, a button that switches :Theme: between dark and light.
+- It sits on the same line as the link :AppTitle:, at the right edge of the header, or directly left of the link `change Shortee` when the page has it.
+- It has an icon and no visible text: in dark a sun icon and the `aria-label` `Switch to light`, in light a moon icon and the `aria-label` `Switch to dark`.
+- A click changes the colors, the icon, and the `aria-label` at once, without reloading the page or changing what is typed in a form.
+- The choice is kept only in the browser, in `localStorage` under the key `theme` with the value `dark` or `light`, and applies to every page opened later in that browser.
+- The remembered :Theme: is applied before the page is first painted.
+- Without a remembered choice, or with any other value under the key, the page is dark, whatever the operating system prefers.
+- When the browser blocks `localStorage`, the button still works on the current page, and the next page is dark.
+- The HTML that :App: sends is always that of the dark :Theme:, with the attribute `hidden` on the button; a script in the page removes `hidden`, so without JavaScript the page is dark and shows no button.

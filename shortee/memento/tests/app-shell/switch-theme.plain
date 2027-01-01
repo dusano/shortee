@@ -1,0 +1,17 @@
+---
+module: app-shell
+func_id: switch-theme
+---
+
+***conformance tests***
+
+# button-in-header
+`GET /` without `Shortee-User` has in the `<header>`, after the link `Shortee`, one `<button>` with the `aria-label` `Switch to light`, the attribute `hidden`, an `<svg>` icon, and no text.
+
+# button-before-change-shortee
+`GET /` with `Shortee-User: Ana` has in the `<header>`, in this order, the link `Shortee`, the button with the `aria-label` `Switch to light`, and the link `change Shortee`.
+
+# button-on-other-pages
+`GET /no/such/page` returns HTTP 404 and has in the `<header>` a button with the `aria-label` `Switch to light`.
+
+***acceptance tests***
