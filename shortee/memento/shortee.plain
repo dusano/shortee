@@ -10,21 +10,18 @@ base:
 
 - :ShortUrl: is a permanently stored mapping from an alias to a URL; it is never changed or deleted.
   - `url`: the target URL
-  - `alias`: unique across all :ShortUrl: items, case-sensitive
+  - `alias`: unique across all :ShortUrl: items
   - `createdAt`: creation time, millisecond precision
 
 - :ShortenedUrl: of a :ShortUrl: is :BaseUrl:, `/`, and its alias, e.g. `http://localhost:3000/abc123`.
 
 - :ShortenForm: is the form on the home page, below the hero, with browser autocomplete off.
   - URL field: label `URL` followed by a red `*`, input named `url`, type `url`, required
-  - alias field, below the URL field: label `Custom alias`, input named `alias`, type `text`, optional, with no length or pattern limit in the browser
   - a `Shorten it` button in :PrimaryColor:, right-aligned
 
 - :ResultArea: is the area below the hero, and below :ShortenForm: when the page has it, that shows the outcome of the last submission.
 
 - :GeneratedAlias: is 10 random characters, each one of `A`-`Z`, `a`-`z`, `0`-`9`.
-
-- :CustomAlias: is an alias that the person submitting :ShortenForm: chooses: 1 to 50 characters, each one of `A`-`Z`, `a`-`z`, `0`-`9` and `-`.
 
 ***implementation reqs***
 
@@ -37,8 +34,6 @@ base:
 - `links.jsonl` only grows: lines are appended, one at a time, and no existing byte is changed or removed.
 
 - A new :ShortUrl: is stored once its line is written and flushed to the disk (`fsync`); only then can it redirect and does the response go out.
-
-- While the line of a new :ShortUrl: is being written, its alias already counts as taken for other submissions; when the write fails, the alias is free again.
 
 - A line always starts on a new line: when `links.jsonl` does not end with `\n`, at start or after a failed write, a `\n` is appended first.
 
@@ -64,15 +59,15 @@ base:
 ***functional specs***
 
 # create-short-url
-`GET /` shows :ShortenForm: below the hero, with both fields empty and :ResultArea: empty; submitting it with valid field values stores a new :ShortUrl:.
+`GET /` shows :ShortenForm: below the hero, with the URL field empty and :ResultArea: empty; submitting it with a valid URL stores a new :ShortUrl:.
 - While a submission is pending, the `Shorten it` button is disabled and shows a spinner.
 - `url` is the URL field value with surrounding whitespace removed.
-- When the alias field is empty or holds only whitespace, `alias` is a new :GeneratedAlias: that no :ShortUrl: has yet.
+- `alias` is a new :GeneratedAlias: that no :ShortUrl: has yet.
 - :ResultArea: shows a success :Alert: `Your new URL has been created successfully!`.
 - The page with the success :Alert: does not contain :ShortenForm:.
 
 # validate-input
-:ShortenForm: rejects an invalid URL field value: nothing is stored, and the page still shows :ShortenForm:, with the submitted values in both fields.
+:ShortenForm: rejects an invalid URL field value: nothing is stored, and the page still shows :ShortenForm:, with the submitted value in the URL field.
 - A value that, after removing surrounding whitespace, is not an absolute URL starting with `http://` or `https://`, in upper or lower case: :ResultArea: stays empty, the message `URL does not have a valid format` shows in red under the URL field, and the URL field has `aria-invalid="true"` and a red outline.
 - A URL whose origin equals :BaseUrl:: :ResultArea: shows an error :Alert: `Invalid host`.
 
@@ -98,15 +93,3 @@ After a successful submission, :ResultArea: ends with a link `Shorten another` t
 - It opens in the same tab.
 - It looks like the `Shorten it` button: in :PrimaryColor:, right-aligned.
 - It is not shown on `GET /` or after a rejected submission.
-
-# choose-alias
-Submitting :ShortenForm: with a valid URL and a free :CustomAlias: in the alias field stores the new :ShortUrl: with that `alias`.
-- Whitespace around the alias field value is removed first.
-- Logged-in users and everyone else can choose an alias.
-
-# validate-alias
-:ShortenForm: rejects an invalid alias field value: nothing is stored, and the page still shows :ShortenForm:, with the submitted values in both fields.
-- A value that, after removing surrounding whitespace, is neither empty nor a :CustomAlias:: the message is `Alias does not have a valid format`.
-- A :CustomAlias: that a :ShortUrl: already has, even one with the same `url`, or for which `/<alias>` is a path that :App: itself serves: the message is `Alias is already taken`.
-- The message shows in red under the alias field, and the alias field has `aria-invalid="true"` and a red outline.
-- When the URL field value is valid, :ResultArea: stays empty; when it is invalid too, its own error shows as well.
