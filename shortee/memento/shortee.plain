@@ -23,6 +23,12 @@ base:
 
 - :GeneratedAlias: is 10 random characters, each one of `A`-`Z`, `a`-`z`, `0`-`9`.
 
+- :Router: is a server that can stand in front of :App: and of other web applications at the same :BaseUrl:. It decides which of them answers a path.
+
+- :ClaimSettings: are the environment variables for claiming paths at :Router::
+  - `ROUTER_URL`: the origin where :Router: takes claims, e.g. `http://router.railway.internal:8081`
+  - `INTERNAL_URL`: the origin where :Router: reaches :App:, e.g. `http://shortee.railway.internal:8080`
+
 ***implementation reqs***
 
 - :ShortUrl: items are kept in the file `links.jsonl` in the directory that the environment variable `DATA_DIR` names (default `data` in the working directory), created when missing.
@@ -53,6 +59,8 @@ base:
 ***test reqs***
 
 - :ConformanceTests: of `keep-links` do not use the :App: at :BaseUrl:: each starts its own with `node dist/server.js` in the working directory of the test run, on a free port, with `APP_BASE_URL` set to that port's origin and a temporary `DATA_DIR`, and stops it at the end. A restart keeps the port and `DATA_DIR`.
+
+- :ConformanceTests: of `claim-path` start their own :App: in the same way, with a local HTTP server of their own as :Router:.
 
 - :ConformanceTests: that start :App: with a prepared `links.jsonl` write its lines themselves, in the format that the implementation reqs give, not with code of :App:.
 
@@ -93,3 +101,12 @@ After a successful submission, :ResultArea: ends with a link `Shorten another` t
 - It opens in the same tab.
 - It looks like the `Shorten it` button: in :PrimaryColor:, right-aligned.
 - It is not shown on `GET /` or after a rejected submission.
+
+# claim-path
+With :ClaimSettings:, :App: asks :Router: for the path of each new :ShortUrl:, and stores the :ShortUrl: only after :Router: has agreed.
+- The request is `POST /claims` at `ROUTER_URL`, with a JSON object of `path`, which is `/` and the alias, and `shortee`, which is `INTERNAL_URL`.
+- HTTP 200 means that :Router: agreed.
+- HTTP 409 means that the path is used: :App: tries another :GeneratedAlias:, up to 10 times.
+- After any other answer, after 10 paths that are used, or without an answer within 10 seconds, nothing is stored, and the response is the same HTTP 500 as for a :ShortUrl: that cannot be stored.
+- An invalid URL field value claims no path.
+- Without `ROUTER_URL`, :App: claims nothing. With `ROUTER_URL` and without `INTERNAL_URL`, it exits with an error at start.

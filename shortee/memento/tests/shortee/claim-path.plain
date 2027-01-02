@@ -1,0 +1,29 @@
+---
+module: shortee
+func_id: claim-path
+---
+
+***conformance tests***
+
+# claims-before-creating
+When :Router: answers HTTP 200, creating a short URL for `https://example.com/claimed` sends it one `POST /claims`. Its body is a JSON object with exactly `path`, which is the path of the `New URL` link's href, and `shortee`, which is `INTERNAL_URL`. At that moment, `GET` on the path returns HTTP 404; after the response, it returns HTTP 308 with `Location` `https://example.com/claimed`.
+
+# takes-another-path
+When :Router: answers HTTP 409 and then HTTP 200, the `New URL` link's href has the second path, and `GET` on the first one returns HTTP 404.
+
+# without-router
+Without `ROUTER_URL`, creating a short URL for `https://example.com/alone` shows `Your new URL has been created successfully!`.
+
+***acceptance tests***
+
+# refused
+When :Router: answers HTTP 403 or HTTP 502, or nothing answers at `ROUTER_URL`, submitting `https://example.com/refused` returns HTTP 500 without a `New URL` entry, and `links.jsonl` is empty. `GET /` still returns HTTP 200.
+
+# always-used
+When :Router: answers every claim with HTTP 409, submitting `https://example.com/used` returns HTTP 500 after 10 claims, and `links.jsonl` is empty.
+
+# invalid-url
+Submitting `not a url` sends :Router: no request.
+
+# without-own-address
+With `ROUTER_URL` and without `INTERNAL_URL`, :App: exits with a status other than 0.

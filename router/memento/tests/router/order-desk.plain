@@ -9,7 +9,7 @@ func_id: order-desk
 With the `shortee_user` of `Ana`, `GET /_/factory?a=1` and `POST /_/factory` with a body reach :OrderDesk: with the same method, path, query and body, with `Shortee-User: Ana` and without `shortee_user`. Its responses are returned, and :Shortee: gets no request.
 
 # paths
-With the `shortee_user` of `Ana`, `GET /_/factory/more` reaches :OrderDesk: and not :Shortee:, and `GET /_/factory2` reaches :Shortee: and not :OrderDesk:.
+With the `shortee_user` of `Ana`, `GET /_/factory/more` reaches :OrderDesk: and not :Shortee:, and `GET /_/factory2` reaches neither.
 
 # sends-user-id
 With the `shortee_user` of `Ana`, `GET /_/factory` reaches :OrderDesk: with a `Shortee-User-Id` of 12 characters, each one of `a`-`z`, `0`-`9`. It is the same after :Router: is started again, and another :User: has a different one.

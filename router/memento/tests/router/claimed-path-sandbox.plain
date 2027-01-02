@@ -1,0 +1,29 @@
+---
+module: router
+func_id: claimed-path-sandbox
+---
+
+***conformance tests***
+
+# page-is-in-a-sandbox
+When the :Shortee: of `Ana` answers `GET /party` with a page, the response has the same status and body, one `Content-Security-Policy` with exactly `sandbox allow-scripts allow-forms allow-popups allow-modals`, and `X-Content-Type-Options: nosniff`.
+
+# redirect-still-works
+When the :Shortee: of `Ana` answers `GET /party` with HTTP 308 and the `Location` `https://example.com/party`, the response has the same status and `Location`.
+
+# same-for-the-owner
+`GET /party` of `Ana`, who is logged in, gets the same `Content-Security-Policy`.
+
+# own-home-page-has-no-sandbox
+`GET /` of `Ana`, who is logged in, gets the response of their own :Shortee: without a `Content-Security-Policy` from :Router:.
+
+***acceptance tests***
+
+# nobody-is-named
+`GET /party` with the `shortee_user` of `Bob`, the cookie `a=1` and the headers `Authorization: Bearer x` and `Shortee-User: Eve` reaches the :Shortee: of `Ana` without `Cookie`, `Authorization`, `Shortee-User`, `Shortee-User-Id` and `Router-Key`.
+
+# looser-headers
+When the :Shortee: of `Ana` answers with `Content-Security-Policy: sandbox allow-scripts allow-same-origin`, `Set-Cookie: shortee_user=abc123`, `Clear-Site-Data: "*"`, `Service-Worker-Allowed: /` and `X-Other: 1`, the response has the `Content-Security-Policy` of :Router: only, and none of the other four.
+
+# not-available
+When nothing answers at the :Shortee: of `Ana`, `GET /party` gets HTTP 502 with `Shortee is not available.`, and the default one gets no request.
