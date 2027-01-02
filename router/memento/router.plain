@@ -23,9 +23,11 @@ description: Router - passes requests to Shortee and the order desk, logs users 
   - `id`: 12 random characters, each one of `a`-`z`, `0`-`9`; it never changes and is never given to another :User:
   - `email`: in lower case, unique; empty once the :User: is removed
   - `name`: what the :User: entered as their name, as they typed it; empty before that and once the :User: is removed
-  - `shortee`: the origin of their own :Shortee:, e.g. `http://shortee-ana.railway.internal:8080`; empty when they have none, and once the :User: is removed
+  - `shortee`: the origin of their custom :Shortee:, e.g. `http://shortee-ana.railway.internal:8080`; empty when they have none, and once the :User: is removed
   - `addedAt`: when the :User: was added
   - `lastLoginAt`: when the :User: last logged in, `null` before the first time
+
+- :CustomShorteeAddress: of a :User: is the origin where the software factory runs their custom :Shortee:. It is the environment variable `CUSTOM_SHORTEE_URL` with the `id` of the :User: instead of `{id}`, e.g. `http://shortee-k3v9x0m2q8ta.railway.internal:8080` for `http://shortee-{id}.railway.internal:8080`.
 
 - :LoginLink: of a :User: is `PUBLIC_URL`, `/`, and its `code`, e.g. `https://shortee.me/q7Xk2Z`. It is permanent.
 
@@ -39,7 +41,7 @@ description: Router - passes requests to Shortee and the order desk, logs users 
   - `/_/factory` and every path below it: :OrderDesk:
   - every other path below `/_/`: :Router:
   - the path of each :LoginLink:, also of a removed :User:: :Router:
-  - `/`, `/assets`, `/fonts` and every path below the last two: the own :Shortee: of the :User: who is logged in, or the default one
+  - `/`, `/assets`, `/fonts` and every path below the last two: the custom :Shortee: of the :User: who is logged in, or the default one
   - each :ClaimedPath:: its `shortee`
 
 - :UserCookie: is the cookie `shortee_user`. It holds the `code` of the :User: who logged in, and is valid for 365 days, until the :User: is removed.
@@ -188,17 +190,17 @@ Each request with a valid :UserCookie: that :Router: passes to :Shortee: has one
 - No :Shortee: ever gets the :RouterKey:. A `Router-Key` that the client sends is not passed on.
 - When `ORDER_DESK_URL` or :RouterKey: is not set, :RouterKey: is too short, :OrderDesk: cannot be reached, or the `id` of the :User: could not be stored, the response is HTTP 502 with the text `Shortee factory is not available.`
 
-# own-shortee
-An admin gives a :User: their own :Shortee: on the page `GET /admin`. While that :User: is logged in, it answers their requests where :RoutingTable: says so. Nothing changes for anyone else.
+# custom-shortee
+An admin gives a :User: a custom :Shortee: on the page `GET /admin`. While that :User: is logged in, it answers their requests where :RoutingTable: says so. Nothing changes for anyone else.
 - The table of :User: items also has the column `Shortee`, after `Last login`. In each row, it has a text field (input `shortee`) with the `shortee` of the :User:, which shows `default` while it is empty, and the button `Save`, sent to `POST /admin/users/shortee` with the `email` of the row.
-- `shortee` is `http://`, a host, and optionally a port. Whitespace around it and one `/` at its end are removed. Saving an empty field gives the :User: the default :Shortee: again.
+- `shortee` is `http://`, a host, and optionally a port. Whitespace around it and one `/` at its end are removed. Saving an empty field gives the :User: the default :Shortee: again, until the one at their :CustomShorteeAddress: registers again.
 - The response is the admin page with one of these messages:
   - `Saved the Shortee of <email>.`
   - `This is not the address of a Shortee.`, with HTTP 400; nothing changes
   - `<email> is not a user.`, with HTTP 404
   - `The change could not be stored.`, with HTTP 500
 - A saved `shortee` is used from the next request on.
-- When their own :Shortee: cannot be reached, the :User: gets the same HTTP 502 as for the default one, and the default one gets no request.
+- When their custom :Shortee: cannot be reached, the :User: gets the same HTTP 502 as for the default one, and the default one gets no request.
 
 # claim-path
 Before a :Shortee: uses a path, it claims it with `POST /claims` on the port in the environment variable `CLAIMS_PORT`. The body is a JSON object with the `path` and, as `shortee`, the origin of the :Shortee: that claims it.
@@ -225,3 +227,11 @@ A request with :UserCookie: or :AdminSession:, valid or not, and another method 
 - Otherwise the response is HTTP 403 with the text `This request does not come from Shortee.` The request is not passed on and changes nothing.
 - Without `PUBLIC_URL`, no such request is accepted.
 - A request to a :ClaimedPath: is always passed on.
+
+# register-shortee
+A :Shortee: tells :Router: where it runs with `POST /shortees` on the port in `CLAIMS_PORT`, an exception to the HTTP 404 of other requests there. The body is a JSON object with its origin as `shortee`. When this is the :CustomShorteeAddress: of a :User: whose `shortee` is empty, it is stored as their `shortee`, and the response is HTTP 200 with the text `This Shortee is registered.`
+- For any other `shortee`, also the :CustomShorteeAddress: of a removed :User:, and for a body without one, nothing changes, and the response is HTTP 200 with `This Shortee belongs to no user.`
+- When the :User: already has another `shortee`, it stays, and the response is HTTP 200 with `This user has another Shortee.` When they already have this one, the response is the same as when it is stored.
+- When `GET /` at the :CustomShorteeAddress: does not return HTTP 200 within 5 seconds, nothing changes, and the response is HTTP 502 with `This Shortee does not answer.`
+- When it cannot be stored, nothing changes, and the response is HTTP 500 with `The Shortee could not be stored.`
+- Without `CUSTOM_SHORTEE_URL`, or when it has no `{id}` or is not `http://`, a host and optionally a port, no :User: has a :CustomShorteeAddress:.

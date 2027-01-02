@@ -1,7 +1,9 @@
 # The production host Railway (https://railway.com): points a Railway service at an image and deploys it, then waits
 # until the deployment is live and the app answers at its address. Set up in docs/deploy-railway.md.
 #
-# - The service is made once, by hand, in a Railway project (with its region, volume, variables and domain); this action only
+# - With `user`, it deploys to the user's custom Shortee, the service shortee-<user>, and creates this service with its volume and
+#   variables when there is none. The Shortee tells the router its address, which has its name. It has no public domain; Railway checks that it answers.
+# - Any other service is made once, by hand, in a Railway project (with its region, volume, variables and domain); this action only
 #   changes the image of the service and deploys it. Railway pulls the image from the registry, so the package must be
 #   public.
 # - A project token is limited to one environment of one project. The service is found by name in that project.
@@ -27,6 +29,12 @@ inputs:
     description: Where the service must have a volume (none for a service that stores nothing)
     required: false
     default: /data
+  user:
+    description: The ID of the user whose custom Shortee is deployed, instead of `service` (needs url and router)
+    required: false
+  router:
+    description: The name of the Railway service of the router, for a user's custom Shortee
+    required: false
 outputs:
   url:
     description: The address of the app
@@ -45,4 +53,6 @@ runs:
         SERVICE: ${{ inputs.service }}
         URL: ${{ inputs.url }}
         VOLUME: ${{ inputs.volume }}
+        CUSTOM_SHORTEE_USER: ${{ inputs.user }}
+        ROUTER_SERVICE: ${{ inputs.router }}
       run: bash "$GITHUB_ACTION_PATH/deploy.sh"

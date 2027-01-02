@@ -188,8 +188,9 @@ Users who are logged in to [shortee.me](https://shortee.me) order changes to Sho
 order desk, with a memento of its own in [`order-desk/memento/`](order-desk/memento/order-desk.plain). It belongs to the
 factory, not to Shortee: an order never changes it, only developers do, with a pull request. Each order becomes an
 issue of this repository with the label `factory:build`, so the factory starts on it at once. The user follows the order
-there, tries the preview, and puts the change live with the button `Make it live`, which adds `factory:ship`. That changes the
-app for everyone. The factory then closes the issue, so the order is done. When the factory has questions or hands the issue
+there, tries the preview, and puts the change live with the button `Make it live`, which adds `factory:ship`. The change is merged
+into main like any other, but goes live only in the user's custom Shortee, which the factory creates with their first order. The
+factory then closes the issue, so the order is done. When the factory has questions or hands the issue
 over, the user sees that a developer will take a look. A user has one open order at a time, and can place 20 in 24 hours.
 
 It is deployed like the router, by

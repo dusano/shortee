@@ -25,8 +25,8 @@ base:
 
 - :Router: is a server that can stand in front of :App: and of other web applications at the same :BaseUrl:. It decides which of them answers a path.
 
-- :ClaimSettings: are the environment variables for claiming paths at :Router::
-  - `ROUTER_URL`: the origin where :Router: takes claims, e.g. `http://router.railway.internal:8081`
+- :ClaimSettings: are the environment variables for what :App: tells and asks :Router::
+  - `ROUTER_URL`: the origin where :App: reaches :Router:, e.g. `http://router.railway.internal:8081`
   - `INTERNAL_URL`: the origin where :Router: reaches :App:, e.g. `http://shortee.railway.internal:8080`
 
 ***implementation reqs***
@@ -60,7 +60,7 @@ base:
 
 - :ConformanceTests: of `keep-links` do not use the :App: at :BaseUrl:: each starts its own with `node dist/server.js` in the working directory of the test run, on a free port, with `APP_BASE_URL` set to that port's origin and a temporary `DATA_DIR`, and stops it at the end. A restart keeps the port and `DATA_DIR`.
 
-- :ConformanceTests: of `claim-path` start their own :App: in the same way, with a local HTTP server of their own as :Router:.
+- :ConformanceTests: of `claim-path` and `register-at-start` start their own :App: in the same way, with a local HTTP server of their own as :Router:.
 
 - :ConformanceTests: that start :App: with a prepared `links.jsonl` write its lines themselves, in the format that the implementation reqs give, not with code of :App:.
 
@@ -110,3 +110,10 @@ With :ClaimSettings:, :App: asks :Router: for the path of each new :ShortUrl:, a
 - After any other answer, after 10 paths that are used, or without an answer within 10 seconds, nothing is stored, and the response is the same HTTP 500 as for a :ShortUrl: that cannot be stored.
 - An invalid URL field value claims no path.
 - Without `ROUTER_URL`, :App: claims nothing. With `ROUTER_URL` and without `INTERNAL_URL`, it exits with an error at start.
+
+# register-at-start
+With :ClaimSettings:, :App: tells :Router: each time it starts where it runs. As soon as it answers requests, it sends `POST /shortees` to `ROUTER_URL`, with a JSON object of `shortee`, which is `INTERNAL_URL`.
+- HTTP 200 means that :Router: knows it. :App: then sends nothing more until it starts again.
+- After any other answer, or without one within 10 seconds, it sends the same again 5 seconds later.
+- Until :Router: knows it, everything else works the same.
+- Without `ROUTER_URL`, it sends nothing.

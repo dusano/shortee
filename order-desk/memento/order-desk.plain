@@ -196,7 +196,7 @@ Below an :Order: that is `ready` is the link `Try it` to its :Preview:. It opens
 
 # make-it-live
 Below an :Order: that is `ready` is the button `Make it live`. It sends `POST /_/factory/ship` with the number of the issue in `number`, which adds the label `factory:ship` to the issue and redirects (HTTP 303) to `/_/factory`. The :Order: is then `going live`.
-- Before it is sent, a dialog asks `Make this change live?`, says `It changes Shortee for everyone.`, and has the buttons `No, not yet` and `Yes, make it live`. Only `Yes, make it live` sends it; `No, not yet` and the Esc key close the dialog.
+- Before it is sent, a dialog asks `Make this change live?`, says `It changes only your own Shortee.`, and has the buttons `No, not yet` and `Yes, make it live`. Only `Yes, make it live` sends it; `No, not yet` and the Esc key close the dialog.
 - Without scripts it is sent without the dialog.
 - When the user has no :Order: with this `number` that is `ready`, no label is added and the response is the same redirect.
 - When GitHub fails, the response is HTTP 502: the page of the :Order: with, below the heading, the message `Your change could not be made live. Try again.` When it could not read the :Order: items, the page has only this message.

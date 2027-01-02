@@ -6,10 +6,10 @@ func_id: claim-path
 ***conformance tests***
 
 # claims-a-free-path
-The own :Shortee: of `Ana` claims `/party`, for which the default one answers HTTP 404. The response is HTTP 200 with `The path is yours.` Then `GET /party?a=1`, without a cookie, reaches the :Shortee: of `Ana` and not the default one.
+The custom :Shortee: of `Ana` claims `/party`, for which the default one answers HTTP 404. The response is HTTP 200 with `The path is yours.` Then `GET /party?a=1`, without a cookie, reaches the :Shortee: of `Ana` and not the default one.
 
 # others-open-it
-After that claim, `GET /party` of `Bob`, who is logged in and has an own :Shortee: too, also reaches only the :Shortee: of `Ana`.
+After that claim, `GET /party` of `Bob`, who is logged in and has a custom :Shortee: too, also reaches only the :Shortee: of `Ana`.
 
 # default-stores-nothing
 The default :Shortee: claims `/party` and gets HTTP 200 with `The path is yours.` `GET /party` still reaches the default one, and `paths.jsonl` has no line with `/party`.
