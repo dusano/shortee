@@ -23,6 +23,12 @@ With the `shortee_user` of `Ana`, whose `email` is `visitor@example.com`, `GET /
 # email-not-for-shortee
 With the `shortee_user` of `Ana`, who has a custom :Shortee:, and without a cookie, `GET /` reaches each :Shortee: without `Shortee-User-Email`.
 
+# sends-login-link
+With the `shortee_user` of `Ana`, `GET /_/factory` reaches :OrderDesk: with one `Shortee-User-Link`, the :LoginLink: that her email has.
+
+# link-not-for-shortee
+With the `shortee_user` of `Ana`, who has a custom :Shortee:, and without a cookie, `GET /` reaches each :Shortee: without `Shortee-User-Link`.
+
 # user-without-id
 For a :User: whose line in `users.jsonl` has no `id`, `GET /_/factory` reaches :OrderDesk: with a `Shortee-User-Id`. It is the same after :Router: is started again.
 
@@ -42,6 +48,9 @@ With the `shortee_user` of `Ana`, who has a custom :Shortee:, and without a cook
 
 # email-from-client
 `GET /_/factory` and `GET /` with the `shortee_user` of `Ana` and the header `Shortee-User-Email: eve@example.com` arrive without `eve`: at :OrderDesk: with only the `email` of `Ana`, and at :Shortee: without `Shortee-User-Email`.
+
+# link-from-client
+`GET /_/factory` and `GET /` with the `shortee_user` of `Ana` and the header `Shortee-User-Link: https://eve.example` arrive without `eve`: at :OrderDesk: with only the :LoginLink: of `Ana`, and at :Shortee: without `Shortee-User-Link`.
 
 # not-logged-in
 `GET` and `POST /_/factory` without a cookie, also with the header `Shortee-User: Eve`, get HTTP 403 with `To change Shortee, open the login link from your email.`, `Cache-Control: no-store` and a `Content-Security-Policy` with `default-src 'none'`. They reach neither :OrderDesk: nor :Shortee:.
