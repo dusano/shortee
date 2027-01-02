@@ -219,6 +219,19 @@ is a third service in the same project. Without it, `/_/factory` answers that it
 
    6. Delete the `.pem` file. If the key is lost or leaks, generate a new one on the page of the app and delete the old one.
 
+7. **Let it send emails.** Users get an email when their change is ready to try, when it is live, and when a developer has to
+   take a look. Until this is set up, no emails are sent and everything else works. Add these variables to the service
+   `order-desk` in Railway, and deploy them:
+
+   | Variable | Value |
+   |---|---|
+   | `RESEND_API_KEY` | a key from [resend.com](https://resend.com), best one of its own with **Sending access** only |
+   | `EMAIL_FROM` | the sender, the same as for the router |
+   | `PUBLIC_URL` | the public address, the same as for the router |
+
+   The order desk gets the address of a user with their requests, and keeps it only in memory. After it is deployed or
+   restarts, users get emails again once they have opened `/_/factory`.
+
 The workflow checks that Railway runs the new version and that the public address answers. It cannot open `/_/factory`,
 which needs a login: open it yourself after the first deployment.
 

@@ -1,0 +1,50 @@
+---
+module: order-desk
+func_id: email-user
+---
+
+***conformance tests***
+
+# ready
+`ziga00000001` with the :UserEmail: `ziga@example.com` orders `Translate it.` and sends no other request. When the :Order: becomes `ready`, Resend gets one email from `EMAIL_FROM` to `ziga@example.com` with the `subject` `Order #1 is ready to try` and the `text` `Try your change, then make it live.`, an empty line, `https://shortee.example/_/factory`, an empty line and `Translate it.`
+
+# live
+When an :Order: that is `ready` is closed as completed, the next email has the `subject` `Order #1 is live`, and its `text` starts with `Your change is now in your own Shortee.`
+
+# needs-developer
+When an :Order: gets the label `factory:needs-developer`, the email has the `subject` `A developer will look at order #1`, and its `text` starts with `You don't have to do anything.`
+
+# ready-again
+An :Order: that is `ready`, then `being made` and then `ready` again gets two emails with the `subject` `Order #1 is ready to try`.
+
+# to-the-right-user
+When the :Order: items of `ziga00000001` and of `other0000001`, each with a :UserEmail: of their own, become `ready`, each gets one email, about their own :Order:.
+
+***acceptance tests***
+
+# nothing-to-tell
+An :Order: that is `being made`, then `out of date` and then `cancelled` gets no email, and one that goes from `ready` to `going live` gets only the one for `ready`.
+
+# known-at-start
+An :Order: that is `ready` when :OrderDesk: starts gets no email, also when its user opens `GET /_/factory` before the second check. When it is then closed as completed, its user gets the email `Order #1 is live`.
+
+# only-for-a-moment
+An :Order: that only one check finds as `needs a developer` and that is then closed as completed gets only the email `Order #1 is live`.
+
+# no-address
+An :Order: of a user whose requests have no `Shortee-User-Email`, or one that cannot be decoded, can be placed, and gets no email when it becomes `ready`.
+
+# not-set-up
+Without `RESEND_API_KEY`, `EMAIL_FROM` or `PUBLIC_URL`, and with the `PUBLIC_URL` `shortee.example`, no email is sent when an :Order: becomes `ready`, and `GET /_/factory` shows it.
+
+# resend-fails
+When Resend answers with HTTP 500 to the email for `ready`, it is not sent again. When the :Order: is then closed as completed, the email `Order #1 is live` is sent.
+
+# github-fails
+When GitHub answers with HTTP 500 to several checks, no email is sent. When it works again and the :Order: is `ready`, the email is sent.
+
+# stays-private
+After an :Order: is placed and becomes `ready`, neither the issue nor `GET /_/factory` has `ziga@example.com` in it, also not percent-encoded.
+
+# unchanged-comments
+While nothing changes, each check after the first one that has :FactoryStatus: gets HTTP 304 for the comments of an open :Order:.
