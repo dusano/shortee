@@ -35,6 +35,8 @@ description: Router - passes requests to Shortee and the order desk, logs users 
 
 - :UserIdHeader: is the request header `Shortee-User-Id`. It tells :OrderDesk: the `id` of the :User: who is logged in. :Shortee: never gets it.
 
+- :RouterKey: is the environment variable `ROUTER_KEY`, a secret of at least 32 characters that :OrderDesk: has too. In the request header `Router-Key`, it shows :OrderDesk: that a request comes from :Router:.
+
 - :EmailSettings: are the environment variables for sending email with Resend:
   - `RESEND_API_KEY`: the key of the Resend account
   - `EMAIL_FROM`: the sender, e.g. `Shortee <hello@shortee.me>`
@@ -166,9 +168,10 @@ Each request with a valid :UserCookie: that :Router: passes to :Shortee: has one
 - These responses are not cached, cannot be shown in a frame, and allow no scripts.
 
 # order-desk
-:Router: passes the requests of a :User: who is logged in to `/_/factory`, and to paths that start with `/_/factory/`, to :OrderDesk:, in the same way as other requests to :Shortee:, with the same :UserHeader: and with one :UserIdHeader:.
+:Router: passes the requests of a :User: who is logged in to `/_/factory`, and to paths that start with `/_/factory/`, to :OrderDesk:, in the same way as other requests to :Shortee:, with the same :UserHeader:, with one :UserIdHeader: and with the :RouterKey: in one header `Router-Key`.
 - Without a valid :UserCookie:, and as long as the :User: has no `name`, the response is HTTP 403: a page with the text `To change Shortee, open the login link from your email.` It is not cached, cannot be shown in a frame, and allows no scripts.
-- When `ORDER_DESK_URL` is not set or :OrderDesk: cannot be reached, and when the `id` of the :User: could not be stored, the response is HTTP 502 with the text `Shortee factory is not available.`
+- No :Shortee: ever gets the :RouterKey:. A `Router-Key` that the client sends is not passed on.
+- When `ORDER_DESK_URL` or :RouterKey: is not set, :RouterKey: is too short, :OrderDesk: cannot be reached, or the `id` of the :User: could not be stored, the response is HTTP 502 with the text `Shortee factory is not available.`
 
 # own-shortee
 An admin gives a :User: their own :Shortee: on the page `GET /admin`. While that :User: is logged in, :Router: passes their requests to it. All other requests to :Shortee: go to the default one.
