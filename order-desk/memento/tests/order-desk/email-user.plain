@@ -6,10 +6,10 @@ func_id: email-user
 ***conformance tests***
 
 # ready
-`ziga00000001` with the :UserEmail: `ziga@example.com` orders `Translate it.` and sends no other request. When the :Order: becomes `ready`, Resend gets one email from `EMAIL_FROM` to `ziga@example.com` with the `subject` `Order #1 is ready to try` and the `text` `Try your change, then make it live.`, an empty line, `https://shortee.example/_/factory`, an empty line and `Translate it.`
+`ziga00000001` with the :UserEmail: `ziga@example.com` and the :LoginLink: `https://shortee.example/q7Xk2Z` orders `Translate it.` and sends no other request. When the :Order: becomes `ready`, Resend gets one email from `EMAIL_FROM` to `ziga@example.com` with the `subject` `Order #1 is ready to try` and the `text` `Try your change, then make it live.`, an empty line, `https://shortee.example/_/factory`, an empty line and `Translate it.`
 
 # live
-When an :Order: that is `ready` is closed as completed, the next email has the `subject` `Order #1 is live`, and its `text` starts with `Your change is now in your own Shortee.`
+When an :Order: that is `ready` is closed as completed, the next email has the `subject` `Order #1 is live` and the `text` `Your change is now in your own Shortee.`, an empty line, `https://shortee.example/q7Xk2Z`, an empty line, `The link is yours. Anyone who has it can log in as you.`, an empty line and `Translate it.`
 
 # needs-developer
 When an :Order: gets the label `factory:needs-developer`, the email has the `subject` `A developer will look at order #1`, and its `text` starts with `You don't have to do anything.`
@@ -18,7 +18,7 @@ When an :Order: gets the label `factory:needs-developer`, the email has the `sub
 An :Order: that is `ready`, then `being made` and then `ready` again gets two emails with the `subject` `Order #1 is ready to try`.
 
 # to-the-right-user
-When the :Order: items of `ziga00000001` and of `other0000001`, each with a :UserEmail: of their own, become `ready`, each gets one email, about their own :Order:.
+When the :Order: items of `ziga00000001` and of `other0000001`, each with a :UserEmail: and a :LoginLink: of their own, are closed as completed, each gets one email, about their own :Order: and with their own :LoginLink:.
 
 ***acceptance tests***
 
@@ -32,7 +32,7 @@ An :Order: that is `ready` when :OrderDesk: starts gets no email, also when its 
 An :Order: that only one check finds as `needs a developer` and that is then closed as completed gets only the email `Order #1 is live`.
 
 # no-address
-An :Order: of a user whose requests have no `Shortee-User-Email`, or one that cannot be decoded, can be placed, and gets no email when it becomes `ready`.
+An :Order: of a user whose requests have no `Shortee-User-Email`, one that cannot be decoded, no `Shortee-User-Link`, or the `Shortee-User-Link` `q7Xk2Z` can be placed, and gets no email when it becomes `ready`.
 
 # not-set-up
 Without `RESEND_API_KEY`, `EMAIL_FROM` or `PUBLIC_URL`, and with the `PUBLIC_URL` `shortee.example`, no email is sent when an :Order: becomes `ready`, and `GET /_/factory` shows it.
@@ -44,7 +44,7 @@ When Resend answers with HTTP 500 to the email for `ready`, it is not sent again
 When GitHub answers with HTTP 500 to several checks, no email is sent. When it works again and the :Order: is `ready`, the email is sent.
 
 # stays-private
-After an :Order: is placed and becomes `ready`, neither the issue nor `GET /_/factory` has `ziga@example.com` in it, also not percent-encoded.
+After an :Order: is placed and becomes `ready`, neither the issue nor `GET /_/factory` has `ziga@example.com`, also not percent-encoded, or `q7Xk2Z` in it.
 
 # unchanged-comments
 While nothing changes, each check after the first one that has :FactoryStatus: gets HTTP 304 for the comments of an open :Order:.
