@@ -229,7 +229,8 @@ is a third service in the same project. Without it, `/_/factory` answers that it
    | `EMAIL_FROM` | the sender, the same as for the router |
    | `PUBLIC_URL` | the public address, the same as for the router |
 
-   The order desk gets the address of a user with their requests, and keeps it only in memory. After it is deployed or
+   The email about a change that is live has the login link of the user, so that it opens their custom Shortee on every device.
+   The order desk gets the address and the login link of a user with their requests, and keeps them only in memory. After it is deployed or
    restarts, users get emails again once they have opened `/_/factory`.
 
 The workflow checks that Railway runs the new version and that the public address answers. It cannot open `/_/factory`,

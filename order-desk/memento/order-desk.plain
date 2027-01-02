@@ -14,6 +14,8 @@ description: Order desk - the page where users order changes to Shortee from the
 
 - :UserEmail: is the email address of the user, from the request header `Shortee-User-Email`, where it is percent-encoded as UTF-8, e.g. `ziga%40example.com` for `ziga@example.com`.
 
+- :LoginLink: is the link that logs the user in and opens their Shortee, from the request header `Shortee-User-Link`, e.g. `https://shortee.me/q7Xk2Z`. Anyone who has it can log in as the user.
+
 - :EmailSettings: are the environment variables for sending email with Resend:
   - `RESEND_API_KEY`: the key of the Resend account
   - `EMAIL_FROM`: the sender, e.g. `Shortee <hello@shortee.me>`
@@ -89,7 +91,7 @@ description: Order desk - the page where users order changes to Shortee from the
 
 - The `status` of an :Order: is a label with a 1 px border `#090909`, 14 px: `ready` on `#e0ff6e`, the others on white.
 
-- :OrderDesk: stores nothing on disk, and each :UserEmail: only in memory. It reads the :Order: items from GitHub at each request, and :FactoryStatus: only for those of the user that are open, from the first 100 comments.
+- :OrderDesk: stores nothing on disk, and each :UserEmail: and :LoginLink: only in memory. It reads the :Order: items from GitHub at each request, and :FactoryStatus: only for those of the user that are open, from the first 100 comments.
 
 - The body of an issue is the line `<!-- Shortee order, user <UserId> -->` and then the :OrderText: in a fenced code block, so that nothing in it is a mention or a link on GitHub. The fence is longer than any row of backticks in the :OrderText:. An example is [resources/issue.md](resources/issue.md).
 
@@ -115,7 +117,7 @@ description: Order desk - the page where users order changes to Shortee from the
 
 - The `Router-Key` of a request is compared with :RouterKey: in constant time.
 
-- An :OrderText:, a :UserEmail:, a key and a token are never logged.
+- An :OrderText:, a :UserEmail:, a :LoginLink:, a key and a token are never logged.
 
 - :UnitTests: use Vitest and sit next to the code they test as `*.test.ts`.
 
@@ -225,13 +227,16 @@ Below an :Order: that is `ready` is the button `Make it live`. It sends `POST /_
 A user gets an email when the `status` of their :Order: becomes `ready`, `done` or `needs a developer`, whether or not they have a page open.
 - :OrderDesk: checks the `status` of every :Order: when it starts and then every 30 seconds. A `status` counts once two checks in a row find it.
 - What the first check finds after a start is not new. An :Order: that is first found later was `being made` before.
-- The email goes to the last :UserEmail: that :OrderDesk: got with this :UserId: since it started. Without one, none is sent, also not later.
+- The email goes to the last :UserEmail: that :OrderDesk: got with this :UserId: and a :LoginLink: since it started. Without them, none is sent, also not later.
 - The `subject` and the first line of the `text` are:
   - `ready`: `Order #<number> is ready to try` and `Try your change, then make it live.`
   - `done`: `Order #<number> is live` and `Your change is now in your own Shortee.`
   - `needs a developer`: `A developer will look at order #<number>` and `You don't have to do anything.`
-- After the first line, the `text` has an empty line, the address of `/_/factory` on `PUBLIC_URL`, an empty line and the :OrderText:.
+- After the first line, the `text` has these parts, each after an empty line:
+  - the address of `/_/factory` on `PUBLIC_URL`, or for `done` the :LoginLink:
+  - only for `done`: `The link is yours. Anyone who has it can log in as you.`
+  - the :OrderText:
 - Each email is sent once, also when Resend fails. An :Order: that is `ready` again after it was `being made` gets another one.
 - When GitHub fails, the check is skipped.
 - When one of :EmailSettings: is missing or `PUBLIC_URL` is not a web address, no emails are sent and everything else works.
-- A :UserEmail: is never shown on a page or sent to GitHub.
+- A :UserEmail: and a :LoginLink: are never shown on a page or sent to GitHub.
