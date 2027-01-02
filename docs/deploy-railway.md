@@ -149,18 +149,22 @@ is a third service in the same project. Without it, `/_/factory` answers that it
 1. **Create the service** in the project from any public image, with the name `order-desk` and the variable `PORT`
    (`8080`). It needs no volume and no public address: only the router reaches it.
 2. **Tell the router where it is:** add the variable `ORDER_DESK_URL` to the router's service, with the private address
-   of the order desk, for example `http://order-desk.railway.internal:8080`, and deploy the router.
-3. **Name the service:**
+   of the order desk, for example `http://order-desk.railway.internal:8080`.
+3. **Give both services the same secret:** add the variable `ROUTER_KEY`, with the same value, to the router's service and to
+   the order desk's service. `openssl rand -hex 32 | tr -d '\n' | pbcopy` makes one and copies it on a Mac. Every service in
+   the project can reach the order desk, and the secret shows it that a request comes from the router. Never give it to another
+   service. Without it, or when the values differ, `/_/factory` does not work. Then deploy the router.
+4. **Name the service:**
 
    ```sh
    gh variable set ORDER_DESK_SERVICE -R <owner>/<repo> --body order-desk
    ```
 
-4. **Deploy the order desk:** run the workflow `order-desk-production` on the branch `main`. The first run creates the
+5. **Deploy the order desk:** run the workflow `order-desk-production` on the branch `main`. The first run creates the
    package `<repo>-order-desk`. If it is private, Railway cannot pull it and the job `deploy` fails: make the package
    public, like the app's, and re-run the failed job. After that, each merge that changes `order-desk/memento/` deploys it.
 
-5. **Let it create issues.** Each order is an issue, which the order desk creates as a GitHub App. Until this is set up, the
+6. **Let it create issues.** Each order is an issue, which the order desk creates as a GitHub App. Until this is set up, the
    page says so.
    1. On GitHub: your **Settings** → **Developer settings** → **GitHub Apps** → **New GitHub App**. Give it a name, which
       everyone sees as the author of the issues, and the public address as its homepage. Under **Webhook**, turn off

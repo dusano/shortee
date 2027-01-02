@@ -1,0 +1,26 @@
+---
+module: order-desk
+func_id: only-from-router
+---
+
+***conformance tests***
+
+# right-key
+`GET /_/factory` with the :RouterKey: in `Router-Key` gets HTTP 200.
+
+# no-key
+`GET /_/factory` with a valid `Shortee-User` and `Shortee-User-Id`, but without `Router-Key`, gets HTTP 403 with `Not from the router.`
+
+***acceptance tests***
+
+# wrong-key
+`GET /_/factory` with the last character of the :RouterKey: changed, left out, or followed by another one gets HTTP 403 with `Not from the router.`
+
+# nothing-happens
+Without `Router-Key`, `POST /_/factory` with an `order` creates no issue. `POST /_/factory/cancel` and `POST /_/factory/ship` with the number of an :Order: of the user that is `ready` leave its issue open and without the label `factory:ship`. Each gets HTTP 403.
+
+# every-path
+`GET /` without `Router-Key` gets HTTP 403, and with the :RouterKey: HTTP 404.
+
+# not-set-up
+When `ROUTER_KEY` is not set, empty, or has 31 characters, `GET /_/factory` gets HTTP 503 with `Shortee factory is not set up yet.`, also with the same value in `Router-Key`.

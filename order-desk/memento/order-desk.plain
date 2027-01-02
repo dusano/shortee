@@ -6,6 +6,8 @@ description: Order desk - the page where users order changes to Shortee from the
 
 - :OrderDesk: is an HTTP server on the port in the environment variable `PORT`. Users know it as `Shortee factory`. The server in front of it passes it the requests of logged-in users to `/_/factory` and below.
 
+- :RouterKey: is the environment variable `ROUTER_KEY`, a secret of at least 32 characters that only :OrderDesk: and the server in front of it have.
+
 - :UserName: is the name of the user, from the request header `Shortee-User`, where it is percent-encoded as UTF-8, e.g. `%C5%BDiga%20Novak` for `Žiga Novak`.
 
 - :UserId: is what tells one user from another: 12 characters, each one of `a`-`z`, `0`-`9`, from the request header `Shortee-User-Id`. Names are not unique.
@@ -98,6 +100,8 @@ description: Order desk - the page where users order changes to Shortee from the
 
 - `package.json` has the dev dependency `jsdom`, for the tests.
 
+- The `Router-Key` of a request is compared with :RouterKey: in constant time.
+
 - An :OrderText:, a key and a token are never logged.
 
 - :UnitTests: use Vitest and sit next to the code they test as `*.test.ts`.
@@ -108,7 +112,7 @@ description: Order desk - the page where users order changes to Shortee from the
 
 - :ConformanceTests: are `*.test.ts` files run with Vitest. Each starts :OrderDesk: with `node dist/server.js` in the working directory of the test run, on a free port, and stops it at the end.
 
-- :ConformanceTests: send the headers `Shortee-User: %C5%BDiga%20Novak` and `Shortee-User-Id: ziga00000001`, unless the scenario says otherwise, and must not access the internet.
+- :ConformanceTests: start :OrderDesk: with a :RouterKey: and send the headers `Router-Key` with this key, `Shortee-User: %C5%BDiga%20Novak` and `Shortee-User-Id: ziga00000001`, unless the scenario says otherwise, and must not access the internet.
 
 - :ConformanceTests: use a local HTTP server of their own as GitHub, with no issues at the start. It accepts only requests signed with the key of the app or with a token it gave.
 
@@ -196,3 +200,8 @@ Below an :Order: that is `ready` is the button `Make it live`. It sends `POST /_
 - Without scripts it is sent without the dialog.
 - When the user has no :Order: with this `number` that is `ready`, no label is added and the response is the same redirect.
 - When GitHub fails, the response is HTTP 502: the page of the :Order: with, below the heading, the message `Your change could not be made live. Try again.` When it could not read the :Order: items, the page has only this message.
+
+# only-from-router
+:OrderDesk: answers a request only when its header `Router-Key` is the :RouterKey:. This is checked before anything else, for every path and method.
+- Any other request gets HTTP 403 with the text `Not from the router.`
+- When :RouterKey: is not set or too short, every request gets HTTP 503 with the text `Shortee factory is not set up yet.`

@@ -20,7 +20,16 @@ With the `shortee_user` of `Ana`, `GET /` reaches :Shortee: without `Shortee-Use
 # user-without-id
 For a :User: whose line in `users.jsonl` has no `id`, `GET /_/factory` reaches :OrderDesk: with a `Shortee-User-Id`. It is the same after :Router: is started again.
 
+# sends-router-key
+With the `shortee_user` of `Ana`, `GET /_/factory` reaches :OrderDesk: with the :RouterKey: in `Router-Key`.
+
 ***acceptance tests***
+
+# key-not-for-shortee
+With the `shortee_user` of `Ana`, who has their own :Shortee:, and without a cookie, `GET /` reaches each :Shortee: without the :RouterKey: in any header.
+
+# key-from-client
+`GET /_/factory` and `GET /` with the `shortee_user` of `Ana` and the header `Router-Key: eve` arrive without `eve`: at :OrderDesk: with only the :RouterKey:, and at :Shortee: without `Router-Key`.
 
 # id-from-client
 `GET /_/factory` and `GET /` with the `shortee_user` of `Ana` and the header `Shortee-User-Id: eve` arrive without `eve`: at :OrderDesk: with only the `id` of `Ana`, and at :Shortee: without `Shortee-User-Id`.
@@ -32,4 +41,4 @@ For a :User: whose line in `users.jsonl` has no `id`, `GET /_/factory` reaches :
 After the :User: is removed, `GET /_/factory` with their `shortee_user` gets HTTP 403 and does not reach :OrderDesk:.
 
 # not-available
-`GET /_/factory` with the `shortee_user` of `Ana` gets HTTP 502 with `Shortee factory is not available.` when nothing listens at `ORDER_DESK_URL`, and when `ORDER_DESK_URL` is not set. `GET /` still returns the response of :Shortee:.
+`GET /_/factory` with the `shortee_user` of `Ana` gets HTTP 502 with `Shortee factory is not available.` when nothing listens at `ORDER_DESK_URL`, when `ORDER_DESK_URL` or `ROUTER_KEY` is not set, and when `ROUTER_KEY` has 31 characters. `GET /` still returns the response of :Shortee:.
