@@ -4,7 +4,7 @@ description: Router - passes requests to Shortee and the order desk, logs users 
 
 ***definitions***
 
-- :Shortee: is the web application behind :Router:, at the origin in the environment variable `SHORTEE_URL`, e.g. `http://localhost:3000`.
+- :Shortee: is a web application behind :Router:. The default :Shortee: is at the origin in the environment variable `SHORTEE_URL`, e.g. `http://localhost:3000`.
 
 - :OrderDesk: is the web application where users order changes to :Shortee:, at the origin in the environment variable `ORDER_DESK_URL`. It is not a part of :Shortee:.
 
@@ -23,6 +23,7 @@ description: Router - passes requests to Shortee and the order desk, logs users 
   - `id`: 12 random characters, each one of `a`-`z`, `0`-`9`; it never changes and is never given to another :User:
   - `email`: in lower case, unique; empty once the :User: is removed
   - `name`: what the :User: entered as their name, as they typed it; empty before that and once the :User: is removed
+  - `shortee`: the origin of their own :Shortee:, e.g. `http://shortee-ana.railway.internal:8080`; empty when they have none, and once the :User: is removed
   - `addedAt`: when the :User: was added
   - `lastLoginAt`: when the :User: last logged in, `null` before the first time
 
@@ -58,7 +59,7 @@ description: Router - passes requests to Shortee and the order desk, logs users 
 
 - The CSS of the admin pages is one `<style>` element in each page; the `Content-Security-Policy` allows it by its SHA-256 hash, without `'unsafe-inline'`.
 
-- :User: items are kept in the file `users.jsonl` in the directory that the environment variable `DATA_DIR` names (default `data` in the working directory), created when missing. It is UTF-8 text with one JSON object per line, each with exactly the fields of the example [resources/users.jsonl](resources/users.jsonl). A line without `name` is read as an empty `name`. A :User: without an `id` in the file gets one when :Router: starts; it is stored before it is used.
+- :User: items are kept in the file `users.jsonl` in the directory that the environment variable `DATA_DIR` names (default `data` in the working directory), created when missing. It is UTF-8 text with one JSON object per line, each with exactly the fields of the example [resources/users.jsonl](resources/users.jsonl). A `name` or `shortee` that a line does not have is read as empty. A :User: without an `id` in the file gets one when :Router: starts; it is stored before it is used.
 
 - Each change writes the whole file under another name in the same directory, flushes it to disk and renames it to `users.jsonl`. A file that cannot be read is never overwritten.
 
@@ -87,7 +88,7 @@ description: Router - passes requests to Shortee and the order desk, logs users 
 
 # pass-requests
 :Router: passes every request to :Shortee: and answers with the response of :Shortee:, except requests to these paths, which never reach :Shortee:: `/admin`, paths that start with `/admin/`, `/_/logout`, `/_/factory`, paths that start with `/_/factory/`, and the path of each :LoginLink:, also of a removed :User:.
-- The method, the path with its query, the headers and the body of the request stay the same, except that `Host` is the host of `SHORTEE_URL`, :UserCookie: is removed, and :UserHeader: and :UserIdHeader: come only from :Router:.
+- The method, the path with its query, the headers and the body of the request stay the same, except that `Host` is the host of that :Shortee:, :UserCookie: is removed, and :UserHeader: and :UserIdHeader: come only from :Router:.
 - The status, the headers and the body of the response stay the same; a redirect is passed on, not followed.
 - Headers about a single connection, such as `Connection` and those it names, are not passed on in either direction; `Content-Length` always is, even when `Connection` names it.
 - When :Shortee: cannot be reached, the response is HTTP 502 with the text `Shortee is not available.`
@@ -117,13 +118,13 @@ Every HTML page under `/admin`, also an error page and the page after `Log out`,
 An admin adds a :User: on the page `GET /admin`, with a form that has the field `Email` (input `email`, type `email`, required) and the button `Add user`, and is sent to `POST /admin/users`. The :User: gets an email with their :LoginLink:.
 - The email has the sender `EMAIL_FROM`, the subject `Your link to Shortee`, and the text `Open this link to log in to Shortee:`, an empty line, the :LoginLink:, an empty line, and `The link is yours and always works. Anyone who has it can log in as you.`
 - Whitespace around the submitted email is removed.
-- A new `code` is used only when :Shortee: answers `GET /<code>` with HTTP 404; otherwise another one is tried, up to 10 times.
+- A new `code` is used only when the default :Shortee: answers `GET /<code>` with HTTP 404; otherwise another one is tried, up to 10 times.
 - The response is the admin page with one of these messages:
   - `Added <email> and sent the link.`
   - `Added <email>, but the email could not be sent.`, with HTTP 502, also when one of :EmailSettings: is missing; the :User: stays
   - `This is not an email address.`, with HTTP 400
   - `<email> is already a user.`, with HTTP 409; no email is sent
-  - `No free link was found, so nobody was added.`, with HTTP 502, also when :Shortee: cannot be reached
+  - `No free link was found, so nobody was added.`, with HTTP 502, also when the default :Shortee: cannot be reached
   - `The change could not be stored.`, with HTTP 500; nobody is added and no email is sent
 - A `POST` below `/admin/users` without a valid :AdminSession:, or from an account that is not an admin, is answered like `GET /admin` and changes nothing.
 
@@ -168,3 +169,15 @@ Each request with a valid :UserCookie: that :Router: passes to :Shortee: has one
 :Router: passes the requests of a :User: who is logged in to `/_/factory`, and to paths that start with `/_/factory/`, to :OrderDesk:, in the same way as other requests to :Shortee:, with the same :UserHeader: and with one :UserIdHeader:.
 - Without a valid :UserCookie:, and as long as the :User: has no `name`, the response is HTTP 403: a page with the text `To change Shortee, open the login link from your email.` It is not cached, cannot be shown in a frame, and allows no scripts.
 - When `ORDER_DESK_URL` is not set or :OrderDesk: cannot be reached, and when the `id` of the :User: could not be stored, the response is HTTP 502 with the text `Shortee factory is not available.`
+
+# own-shortee
+An admin gives a :User: their own :Shortee: on the page `GET /admin`. While that :User: is logged in, :Router: passes their requests to it. All other requests to :Shortee: go to the default one.
+- The table of :User: items also has the column `Shortee`, after `Last login`. In each row, it has a text field (input `shortee`) with the `shortee` of the :User:, which shows `default` while it is empty, and the button `Save`, sent to `POST /admin/users/shortee` with the `email` of the row.
+- `shortee` is `http://`, a host, and optionally a port. Whitespace around it and one `/` at its end are removed. Saving an empty field gives the :User: the default :Shortee: again.
+- The response is the admin page with one of these messages:
+  - `Saved the Shortee of <email>.`
+  - `This is not the address of a Shortee.`, with HTTP 400; nothing changes
+  - `<email> is not a user.`, with HTTP 404
+  - `The change could not be stored.`, with HTTP 500
+- A saved `shortee` is used from the next request on.
+- When their own :Shortee: cannot be reached, the :User: gets the same HTTP 502 as for the default one, and the default one gets no request.
