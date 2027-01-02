@@ -1,0 +1,19 @@
+---
+module: app-shell
+func_id: switch-color-mode
+---
+
+***conformance tests***
+
+# switch-in-header
+`GET /` without `Shortee-User` has exactly one button in the `<header>`, after the link `Shortee`.
+- The button has `aria-label="Switch to light mode"` and the attribute `hidden`.
+- The button contains an icon and no text.
+
+# switch-beside-change-link
+`GET /` with `Shortee-User: Ana` has in the `<header>` the link `Shortee`, then a button with `aria-label="Switch to light mode"`, then the link `change Shortee`.
+
+# switch-on-error-page
+`GET /no/such/page` returns HTTP 404 and has a button with `aria-label="Switch to light mode"` in the `<header>`.
+
+***acceptance tests***

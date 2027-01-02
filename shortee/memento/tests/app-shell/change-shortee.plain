@@ -12,7 +12,7 @@ func_id: change-shortee
 `GET /no/such/page` with `Shortee-User: Ana` returns HTTP 404 and has a link `change Shortee` in the `<header>`.
 
 # not-logged-in
-On `GET /` without `Shortee-User`, the `<header>` has no text other than `Shortee`.
+On `GET /` without `Shortee-User`, the `<header>` has no link other than `Shortee`, and no other text.
 
 # not-in-shared-caches
 `GET /` with `Shortee-User: Ana` has `Cache-Control: private, no-cache`.

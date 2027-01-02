@@ -26,5 +26,15 @@ A request for a path that matches no page returns HTTP 404 and shows an error :A
 When the request has the header `Shortee-User`, the user is logged in, and every page has a link `change Shortee` to `/_/factory` at the right edge of the header, on the same line as the link :AppTitle:, in underlined 14 px `#a1a1aa` text.
 - The server in front of :App: sends `Shortee-User` only for users who are logged in. Its value is the name of the user, percent-encoded as UTF-8, e.g. `%C5%BDiga%20Novak` for `Žiga Novak`. No page shows the name.
 - The server in front of :App: also answers `/_/factory`; :App: has no such page.
-- Without `Shortee-User`, the header has only the link :AppTitle:.
+- Without `Shortee-User`, the header has no link other than :AppTitle:.
 - A page for a logged-in user has `Cache-Control: private, no-cache`.
+
+# switch-color-mode
+Every page has in the header a button that switches the page between :DarkMode: and :LightMode:, for all visitors, logged in or not.
+- The button is at the right edge of the header, on the same line as the link :AppTitle:. When the link `change Shortee` is shown, that link keeps the right edge and the button is directly to its left.
+- The button has an icon and no text. In :DarkMode: it is a sun icon with `aria-label="Switch to light mode"`, in :LightMode: a moon icon with `aria-label="Switch to dark mode"`.
+- A click changes the colors, the icon and the label at once, without reloading the page; what is typed in a form stays.
+- A page is in :DarkMode: until the visitor switches, whatever color scheme the browser or operating system prefers.
+- The browser remembers the chosen mode in local storage under the key `color-mode`, as `light` or `dark`. Every page loaded later in that browser has that mode from its first paint. The mode is never sent to the server.
+- When local storage is blocked, the button still switches the current page.
+- The server sends every page in :DarkMode:, with the attribute `hidden` on the button; a script in the page removes `hidden`. Without JavaScript, the page thus stays in :DarkMode: and shows no button.

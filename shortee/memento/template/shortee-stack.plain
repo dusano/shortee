@@ -16,6 +16,17 @@ description: Shared tech stack, runtime settings, and testing setup of the Short
   - success: green text `#15803d` on `#dcfce7`, check-circle icon
   - error: red text `#dc2626` on `#fee2e2`, warning icon
 
+- :DarkMode: is the default set of page colors: every color that the specs state without a mode.
+
+- :LightMode: is the other set of page colors. It has the colors of :DarkMode:, except the following, which do not apply inside :Alert::
+  - page background: `#ffffff`
+  - main text, icons, and text on :PrimaryColor:: `#090909`
+  - text that is `#a1a1aa` in :DarkMode:: `#52525b`
+  - text in :PrimaryColor:: `#4d7c0f`; backgrounds in :PrimaryColor: stay
+  - form fields and outlined buttons: background `#ffffff`, text `#090909`, border `#71717a`
+  - horizontal rules and other borders: `#d4d4d8`
+  - red text and red outlines: `#dc2626`
+
 ***implementation reqs***
 
 - :Implementation: is an Express 5 server in TypeScript (strict mode), run on Node.js 22 and managed with pnpm.
@@ -27,6 +38,10 @@ description: Shared tech stack, runtime settings, and testing setup of the Short
 - Client-side behavior is small inline scripts in the page; icons are inline SVG.
 
 - Styling uses Tailwind CSS v4 classes, compiled by `@tailwindcss/cli` during `pnpm build` into one CSS file that :App: serves itself.
+
+- Colors that differ between :DarkMode: and :LightMode: are CSS variables, switched by one attribute on the `<html>` element.
+
+- An inline script in the `<head>` sets that attribute from the remembered mode before the first paint. The `<header>` contains no script.
 
 - The font is Inter, from `@fontsource/inter`, served by :App: itself.
 
