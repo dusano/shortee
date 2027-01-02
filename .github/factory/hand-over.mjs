@@ -48,7 +48,7 @@ export const howToApprove = (pr) => [
   '1. Change anything in the memento there, if you like. You can edit the files on GitHub or push to the branch.',
   '2. Approve it: **Files changed** → **Review changes** → **Approve**. The factory then goes on with exactly the commit you approved. After a later commit, approve again.',
   '',
-  'If GitHub shows conflicts with the main branch, resolve them first: until then, an approval may start nothing.',
+  'If GitHub shows conflicts, resolve them first: until then, an approval may start nothing.',
 ].join('\n');
 
 const REQS = { 'implementation reqs': 'Implementation requirement', 'test reqs': 'Test requirement' };

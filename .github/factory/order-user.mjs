@@ -1,34 +1,32 @@
-// Finds the user of an order, whose custom Shortee the change goes to.
+// Finds the user of an order, whose custom Shortee the change goes to, and checks that its pull request goes into the branch
+// where the change belongs (base-branch.mjs).
 //
-// Only an order has one: an issue that the order desk created (the GitHub App in ORDER_DESK_APP). The change of any other
-// issue goes to the default Shortee. An order never does: when its user cannot be found, this is a problem, and nothing may
-// be merged or deployed.
+// Only an order has a user. The change of any other issue goes to the default Shortee, which an order never does: when the
+// user cannot be found, or the branch is another one, this is a problem, and nothing may be merged or deployed.
 //
-// Usage: node order-user.mjs <issue>
+// Usage: node order-user.mjs <issue> <branch that the pull request goes into>
 // Writes `user` (empty for an issue that is not an order) or `problem` to GITHUB_OUTPUT.
-// Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_OUTPUT, ORDER_DESK_APP.
+// Environment: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_OUTPUT, ORDER_DESK_APP, DEFAULT_BRANCH.
 import { appendFileSync } from 'node:fs';
+import { customBranch, orderUser } from './base-branch.mjs';
 import { request } from './gate.mjs';
-import { orderDeskIn, same } from './turn.mjs';
 
-const number = process.argv[2];
-if (!/^\d+$/.test(number ?? '')) {
-  console.error('usage: order-user.mjs <issue>');
+const [number, base] = process.argv.slice(2);
+if (!/^\d+$/.test(number ?? '') || !base) {
+  console.error('usage: order-user.mjs <issue> <branch>');
   process.exit(2);
 }
 
-const output = (line) => {
-  console.log(line);
-  appendFileSync(process.env.GITHUB_OUTPUT, `${line}\n`);
-};
-
+let line;
 try {
-  const issue = await request(`/issues/${number}`);
-  const isOrder = same(orderDeskIn(process.env), issue.user.login);
-  // The order desk writes this line first (toIssue in the code of the order desk).
-  const user = isOrder ? /^<!-- Shortee order, user ([a-z0-9]{12}) -->\r?\n/.exec(issue.body ?? '')?.[1] : '';
-  output(user === undefined ? `problem=the order #${number} does not say whose Shortee it is for` : `user=${user}`);
+  const user = orderUser(await request(`/issues/${number}`).catch((error) => {
+    console.error(error.message);
+    throw new Error(`the issue #${number} could not be read`);
+  }));
+  const branch = user ? customBranch(user) : process.env.DEFAULT_BRANCH;
+  line = base === branch ? `user=${user}` : `problem=it goes into the branch ${base}, not into ${branch}`;
 } catch (error) {
-  console.error(error.message);
-  output(`problem=the issue #${number} could not be read`);
+  line = `problem=${error.message}`;
 }
+console.log(line);
+appendFileSync(process.env.GITHUB_OUTPUT, `${line}\n`);

@@ -136,7 +136,7 @@ The factory creates these services by itself: the first order that a user makes 
 2. Set the repository variables `ROUTER_SERVICE` and `PRODUCTION_URL`. The name of the router's service must also be its private
    address, for example `router.railway.internal`, with `8081` in `CLAIMS_PORT`.
 
-Railway limits the volumes of a project. When there are none left, a new user's order is merged, but does not go live. A project
+Railway limits the volumes of a project. When there are none left, a new user's order is merged into their branch, but does not go live. A project
 token cannot delete volumes, so the factory never does: delete the service and the volume of a user in Railway.
 
 ### The admin page
