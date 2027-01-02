@@ -19,4 +19,7 @@ On `GET /`, the `<html>` element has `lang="en"`.
 # footer-disclaimer
 On `GET /`, the page has one `<footer>`, after all other page content, with the text `Shortee is for demo purposes only.`.
 
+# terminal-font
+A stylesheet that `GET /` links declares the font `VT323`, and every font file that it names for `VT323` is at :BaseUrl: and returns HTTP 200.
+
 ***acceptance tests***

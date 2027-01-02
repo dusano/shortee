@@ -10,11 +10,15 @@ description: Shared tech stack, runtime settings, and testing setup of the Short
 
 - :BaseUrl: is the public origin of :App:, read from the environment variable `APP_BASE_URL` (e.g. `http://localhost:3000`), without a trailing slash.
 
-- :PrimaryColor: is `#e0ff6e`.
+- :PrimaryColor: is the phosphor green `#33ff33`.
 
-- :Alert: is a box with an icon followed by a bold message, in one of two types:
-  - success: green text `#15803d` on `#dcfce7`, check-circle icon
-  - error: red text `#dc2626` on `#fee2e2`, warning icon
+- :SecondaryColor: is the dimmer green `#22aa22`.
+
+- :ErrorColor: is the red `#ff5555`.
+
+- :Alert: is a box with an icon followed by a bold message, on the page background, with a solid 1 px border in the color of its text and icon, in one of two types:
+  - success: :PrimaryColor:, check-circle icon
+  - error: :ErrorColor:, warning icon
 
 ***implementation reqs***
 
@@ -28,7 +32,9 @@ description: Shared tech stack, runtime settings, and testing setup of the Short
 
 - Styling uses Tailwind CSS v4 classes, compiled by `@tailwindcss/cli` during `pnpm build` into one CSS file that :App: serves itself.
 
-- The font is Inter, from `@fontsource/inter`, served by :App: itself.
+- The font VT323 comes from `@fontsource/vt323`, with the generic `monospace` as fallback.
+
+- The scanlines and the text glow are CSS only.
 
 - `package.json` has the scripts `dev`, `build`, `start`, and the dev dependency `vitest`.
 
