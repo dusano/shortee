@@ -1,0 +1,20 @@
+---
+module: app-shell
+func_id: greet-user
+---
+
+***conformance tests***
+
+# greeting-in-hero
+`GET /` with `Shortee-User: Ana` shows the text `Hello, Ana!` before the text `Shortee is an open source URL shortener demo.`.
+
+# decoded-name
+`GET /` with `Shortee-User: %C5%BDiga%20Novak` shows the text `Hello, Žiga Novak!`.
+
+# not-logged-in
+`GET /` without `Shortee-User` shows `Shortee is an open source URL shortener demo.` and no text `Hello`.
+
+# only-on-home-page
+`GET /no/such/page` with `Shortee-User: Ana` shows `Page not found` and no text `Hello, Ana!`.
+
+***acceptance tests***
