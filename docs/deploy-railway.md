@@ -110,8 +110,8 @@ app. It is a second service in the same project, and the same token deploys it.
 
 ### More than one Shortee
 
-On the admin page, an admin can give a user their own version of the app: another service in the same project, from any image of
-the app, with a volume of its own and the same variables as the app. All of them share the public address, so each one
+On the admin page, an admin can give a user a custom version of the app: another service in the same project, from any image of
+the app, with its own volume and the same variables as the app. All of them share the public address, so each one
 asks the router for the path of a new link before it creates the link. The router keeps these paths in the file `paths.jsonl`
 on its volume.
 
@@ -125,6 +125,19 @@ on its volume.
    | `INTERNAL_URL` | the private address of this service, exactly as the router has it: in `SHORTEE_URL` for the app, and on the admin page for another version |
 
    With `ROUTER_URL`, the app creates no links while the router does not answer.
+
+The factory creates these services by itself: the first order that a user makes live creates the service
+`shortee-<ID of the user>`, with a volume, and each later one replaces its version. For this:
+
+1. Add the variable `CUSTOM_SHORTEE_URL` with the value `http://shortee-{id}.railway.internal:8080` to the router's service, and
+   deploy it. Each Shortee tells the router its `INTERNAL_URL` when it starts. When this is the address in `CUSTOM_SHORTEE_URL`
+   with the ID of a user in place of `{id}`, the router sends this user there from then on. An address that an
+   admin entered on the admin page stays: empty the field before the user's first order goes live.
+2. Set the repository variables `ROUTER_SERVICE` and `PRODUCTION_URL`. The name of the router's service must also be its private
+   address, for example `router.railway.internal`, with `8081` in `CLAIMS_PORT`.
+
+Railway limits the volumes of a project. When there are none left, a new user's order is merged, but does not go live. A project
+token cannot delete volumes, so the factory never does: delete the service and the volume of a user in Railway.
 
 ### The admin page
 

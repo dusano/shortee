@@ -26,7 +26,7 @@ With the `shortee_user` of `Ana`, `GET /_/factory` reaches :OrderDesk: with the 
 ***acceptance tests***
 
 # key-not-for-shortee
-With the `shortee_user` of `Ana`, who has their own :Shortee:, and without a cookie, `GET /` reaches each :Shortee: without the :RouterKey: in any header.
+With the `shortee_user` of `Ana`, who has a custom :Shortee:, and without a cookie, `GET /` reaches each :Shortee: without the :RouterKey: in any header.
 
 # key-from-client
 `GET /_/factory` and `GET /` with the `shortee_user` of `Ana` and the header `Router-Key: eve` arrive without `eve`: at :OrderDesk: with only the :RouterKey:, and at :Shortee: without `Router-Key`.

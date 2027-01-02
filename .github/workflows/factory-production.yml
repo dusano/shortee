@@ -5,6 +5,9 @@
 # host (the repository variable PRODUCTION_HOST: railway, see docs/deploy-railway.md). With no production host set up,
 # it tells the issue what to deploy: the image, by digest, and how to run it.
 #
+# The change of an order (an issue that the order desk created) goes only to the custom Shortee of the user who ordered it, which is
+# created when they have none. Any other change goes to the default Shortee. Both are merged into main.
+#
 # The image is the one the pull request was previewed with, by digest: production runs exactly the code that was
 # reviewed. It is the code of main only if it was regenerated from the memento that is now on main: the image's label
 # org.opencontainers.image.revision is the commit of the memento it was regenerated from, which must be the last commit
@@ -55,6 +58,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       SHIP_PR: ${{ inputs.pr }}
       SHIPPER: ${{ inputs.shipper }}
+      ORDER_DESK_APP: ${{ vars.ORDER_DESK_APP }}
     steps:
       - name: Find the pull request of the factory
         id: pr
@@ -144,6 +148,14 @@ jobs:
           sparse-checkout: .github/factory
           persist-credentials: false
 
+      # Before the merge: an order whose user cannot be found is not merged, and never goes to the default Shortee.
+      - name: Find whose Shortee it is for
+        id: owner
+        if: steps.pr.outputs.issue != ''
+        env:
+          ISSUE: ${{ steps.pr.outputs.issue }}
+        run: node .github/factory/order-user.mjs "$ISSUE"
+
       # factory:ship: the checks passed, so the pull request is merged now (only if its last commit is still the one
       # that was checked). A ship that cannot go ahead removes the label and tells the issue why.
       - name: Merge the pull request
@@ -156,6 +168,7 @@ jobs:
           REF: ${{ steps.image.outputs.ref }}
           PROBLEM: ${{ steps.image.outputs.problem }}
           REASON: ${{ steps.image.outputs.reason }}
+          OWNER_PROBLEM: ${{ steps.owner.outputs.problem }}
         run: |
           set -uo pipefail
           refuse() {
@@ -167,6 +180,7 @@ jobs:
             echo "::notice::Not shipped: $1"
             exit 0
           }
+          [ -z "$OWNER_PROBLEM" ] || refuse "The factory did not merge pull request #$PR: $OWNER_PROBLEM."
           [ -n "$REF" ] || refuse "The factory did not merge pull request #$PR: $PROBLEM."
           commit="$(gh api -X PUT "repos/$GH_REPO/pulls/$PR/merge" -f merge_method=merge -f sha="$HEAD" \
             -f commit_title="Merge pull request #$PR from $GH_REPO:factory/issue-$ISSUE" \
@@ -186,7 +200,8 @@ jobs:
           HOST: ${{ vars.PRODUCTION_HOST }}
           REF: ${{ steps.image.outputs.ref }}
           PLATFORMS: ${{ steps.image.outputs.platforms }}
-          PROBLEM: ${{ steps.image.outputs.problem }}
+          PROBLEM: ${{ steps.owner.outputs.problem || steps.image.outputs.problem }}
+          OWNER_PROBLEM: ${{ steps.owner.outputs.problem }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -uo pipefail
@@ -199,8 +214,8 @@ jobs:
           echo "commit=$COMMIT" >> "$GITHUB_OUTPUT"
           # The status is on the issue of the run; a pull request with no issue gets the comment itself.
           target="${ISSUE:-$PR}"
-          if [ -z "$REF" ]; then
-            node .github/factory/status.mjs --if-exists "$target" 7 failure "$merged; no image to deploy: $PROBLEM"
+          if [ -z "$REF" ] || [ -n "$OWNER_PROBLEM" ]; then
+            node .github/factory/status.mjs --if-exists "$target" 7 failure "$merged; not deployed: $PROBLEM"
             exit 0
           fi
           if [ -n "$HOST" ]; then
@@ -229,7 +244,8 @@ jobs:
       issue: ${{ steps.pr.outputs.issue }}
       merged: ${{ steps.status.outputs.merged }}
       commit: ${{ steps.status.outputs.commit }}
-      ref: ${{ steps.status.outputs.commit != '' && steps.image.outputs.ref || '' }}
+      ref: ${{ steps.status.outputs.commit != '' && steps.owner.outputs.problem == '' && steps.image.outputs.ref || '' }}
+      user: ${{ steps.owner.outputs.user }}
 
   # Deploys the image to the production host. Only this job has the host's secret; it runs none of the code.
   deploy:
@@ -263,6 +279,8 @@ jobs:
           image: ${{ needs.merge.outputs.ref }}
           service: ${{ vars.PRODUCTION_SERVICE }}
           url: ${{ vars.PRODUCTION_URL }}
+          user: ${{ needs.merge.outputs.user }}
+          router: ${{ vars.ROUTER_SERVICE }}
 
       - name: Status
         if: always()
@@ -275,6 +293,7 @@ jobs:
           HOST: ${{ vars.PRODUCTION_HOST }}
           URL: ${{ steps.railway.outputs.url }}
           OK: ${{ steps.railway.outcome == 'success' }}
+          CUSTOM_SHORTEE_USER: ${{ needs.merge.outputs.user }}
         run: |
           if [ "$OK" = true ]; then
             # --final: a comment of its own, so that whoever follows the issue hears that it is live.
@@ -287,7 +306,7 @@ jobs:
             elif [ -n "$ISSUE" ]; then
               next=". **Try it there: if you are happy with it, close this issue. If not, open a new issue that says what to change.**"
             fi
-            node .github/factory/status.mjs --final --if-exists "$TARGET" 7 success "live at $URL; $MERGED$next"
+            node .github/factory/status.mjs --final --if-exists "$TARGET" 7 success "live at $URL${CUSTOM_SHORTEE_USER:+, only for the user who ordered it}; $MERGED$next"
           else
             node .github/factory/status.mjs --if-exists "$TARGET" 7 failure "$MERGED; the deployment to $HOST failed; see the run"
           fi

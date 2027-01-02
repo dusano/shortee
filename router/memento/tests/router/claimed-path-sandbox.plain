@@ -14,8 +14,8 @@ When the :Shortee: of `Ana` answers `GET /party` with HTTP 308 and the `Location
 # same-for-the-owner
 `GET /party` of `Ana`, who is logged in, gets the same `Content-Security-Policy`.
 
-# own-home-page-has-no-sandbox
-`GET /` of `Ana`, who is logged in, gets the response of their own :Shortee: without a `Content-Security-Policy` from :Router:.
+# custom-home-page-has-no-sandbox
+`GET /` of `Ana`, who is logged in, gets the response of their custom :Shortee: without a `Content-Security-Policy` from :Router:.
 
 ***acceptance tests***
 

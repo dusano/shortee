@@ -1,0 +1,44 @@
+---
+module: router
+func_id: register-shortee
+---
+
+***conformance tests***
+
+# registers
+A second :Shortee: runs at the :CustomShorteeAddress: of `Ana`, who is logged in and has an empty `shortee`. `GET /` of `Ana` gets the response of the default one. After the second one has registered with HTTP 200 and `This Shortee is registered.`, `GET /` of `Ana` gets its response, and the field in the row of `Ana` on the admin page has its address.
+
+# others-keep-the-default
+After that, `GET /` of `Bob`, who is logged in, and `GET /` without a cookie get the response of the default :Shortee:.
+
+# address-of-the-admin-stays
+When an admin has saved a third :Shortee: for `Ana`, registering the second one gets HTTP 200 with `This user has another Shortee.`, and `GET /` of `Ana` still gets the response of the third one.
+
+# registers-after-emptying
+After an admin has emptied this field, `GET /` of `Ana` gets the response of the default :Shortee:, and that of the second one once it has registered again.
+
+# registers-again
+When the second :Shortee: registers a second time, the response is HTTP 200 with `This Shortee is registered.` again, and `users.jsonl` does not change.
+
+# default-belongs-to-no-user
+When the default :Shortee: registers, the response is HTTP 200 with `This Shortee belongs to no user.`, and `users.jsonl` does not change.
+
+# can-claim-then
+Once the second :Shortee: has registered, its claim for `/party` gets HTTP 200.
+
+# kept-after-restart
+After :Router: starts again with the same `DATA_DIR`, `GET /` of `Ana` still gets the response of the second :Shortee:.
+
+***acceptance tests***
+
+# not-a-custom-address
+The `shortee` `http://eve.internal:8080`, the :CustomShorteeAddress: of an unknown or a removed :User:, a number, no `shortee`, and a body that is not JSON get HTTP 200 with `This Shortee belongs to no user.`, and `users.jsonl` does not change.
+
+# does-not-answer
+When nothing answers at the :CustomShorteeAddress: of `Ana`, or the answer is HTTP 404, HTTP 500 or HTTP 302, registering it gets HTTP 502 with `This Shortee does not answer.`, and `GET /` of `Ana` still gets the response of the default one.
+
+# without-the-setting
+Without `CUSTOM_SHORTEE_URL`, and with `http://localhost:1` or `not an address {id}` in it, registering gets HTTP 200 with `This Shortee belongs to no user.`
+
+# only-on-its-own-port
+`POST /shortees` on the port in `PORT` reaches the default :Shortee: and registers nothing. `GET /shortees` on the port in `CLAIMS_PORT` gets HTTP 404.

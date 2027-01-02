@@ -9,7 +9,7 @@ func_id: make-it-live
 Sending the form of `Make it live` for an :Order: that is `ready` returns HTTP 303 to `/_/factory`. The issue has the labels `factory:build` and `factory:ship` on GitHub and is open, and `GET /_/factory` shows `going live`.
 
 # asks-first
-A click on `Make it live` opens the dialog `Make this change live?` with `It changes Shortee for everyone.` and the buttons `No, not yet` and `Yes, make it live`. Nothing is sent.
+A click on `Make it live` opens the dialog `Make this change live?` with `It changes only your own Shortee.` and the buttons `No, not yet` and `Yes, make it live`. Nothing is sent.
 
 # not-yet
 A click on `Make it live` and then on `No, not yet` closes the dialog. Nothing is sent.

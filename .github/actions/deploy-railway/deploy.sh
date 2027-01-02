@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 # Deploys an image to a Railway service; see action.yml.
-# Env: RAILWAY_TOKEN, IMAGE, SERVICE, URL, VOLUME, GITHUB_OUTPUT.
+# Env: RAILWAY_TOKEN, IMAGE, SERVICE, URL, VOLUME, GITHUB_OUTPUT; for a user's custom Shortee also CUSTOM_SHORTEE_USER and ROUTER_SERVICE.
 set -euo pipefail
+
+if [ -n "${CUSTOM_SHORTEE_USER:-}" ]; then
+  [[ "$CUSTOM_SHORTEE_USER" =~ ^[a-z0-9]{12}$ ]] || { echo "::error::'$CUSTOM_SHORTEE_USER' is not the ID of a user."; exit 1; }
+  [ -n "$URL" ] && [ -n "$ROUTER_SERVICE" ] || { echo "::error::A user's custom Shortee needs PRODUCTION_URL and ROUTER_SERVICE."; exit 1; }
+  # The router sees by this name whose it is (its variable CUSTOM_SHORTEE_URL).
+  SERVICE="shortee-$CUSTOM_SHORTEE_USER" VOLUME=/data
+fi
 
 API=https://backboard.railway.com/graphql/v2
 
@@ -31,6 +38,13 @@ elif [ "$(jq length <<<"$services")" = 1 ]; then
 else
   service=""
 fi
+if [ -z "$service" ] && [ -n "${CUSTOM_SHORTEE_USER:-}" ]; then
+  echo "Creating the service $SERVICE"
+  service="$(gql 'mutation($i: ServiceCreateInput!) { serviceCreate(input: $i) { id } }' \
+    "$(jq -nc --arg p "$project" --arg e "$env" --arg n "$SERVICE" --arg u "$URL" --arg r "$ROUTER_SERVICE" '{i: {projectId: $p, environmentId: $e, name: $n, variables: {
+      PORT: "8080", NODE_ENV: "production", RAILWAY_RUN_UID: "0", APP_BASE_URL: $u,
+      ROUTER_URL: "http://\($r).railway.internal:8081", INTERNAL_URL: "http://\($n).railway.internal:8080"}}}')" | jq -r .serviceCreate.id)"
+fi
 if [ -z "$service" ]; then
   echo "::error::No Railway service '${SERVICE:-}' in the project $(jq -r .projectToken.project.name <<<"$token"); it has: $(jq -r 'map(.name) | join(", ") | if . == "" then "none" else . end' <<<"$services"). Set PRODUCTION_SERVICE (for the router, ROUTER_SERVICE; for the order desk, ORDER_DESK_SERVICE) to its name."
   exit 1
@@ -44,19 +58,28 @@ elif volumes="$(gql 'query($e: String!) { environment(id: $e) { volumeInstances 
   "$(jq -c '{e}' <<<"$ids")" 2> /dev/null)"; then
   if ! jq -e --arg s "$service" --arg v "$VOLUME" 'any(.environment.volumeInstances.edges[].node; .serviceId == $s and .mountPath == $v)' \
     <<<"$volumes" > /dev/null; then
-    echo "::error::The service $SERVICE has no volume at $VOLUME, so its data would be lost at the next deployment. Add one in Railway (docs/deploy-railway.md). Nothing was deployed."
-    exit 1
+    if [ -n "${CUSTOM_SHORTEE_USER:-}" ]; then
+      echo "Creating its volume"
+      gql 'mutation($i: VolumeCreateInput!) { volumeCreate(input: $i) { id } }' "$(jq -nc --arg p "$project" --arg e "$env" --arg s "$service" --arg v "$VOLUME" \
+        '{i: {projectId: $p, environmentId: $e, serviceId: $s, mountPath: $v}}')" > /dev/null
+    else
+      echo "::error::The service $SERVICE has no volume at $VOLUME, so its data would be lost at the next deployment. Add one in Railway (docs/deploy-railway.md). Nothing was deployed."
+      exit 1
+    fi
   fi
   echo "Volume at $VOLUME"
+elif [ -n "${CUSTOM_SHORTEE_USER:-}" ]; then
+  echo "::error::Cannot read the volumes of $SERVICE, so nothing was deployed: without a volume, its links would be lost."
+  exit 1
 else
   echo "::warning::Cannot read the volumes of $SERVICE. Check in Railway that it has one at $VOLUME: without it, its data is lost at the next deployment."
 fi
 echo "::endgroup::"
 
 echo "::group::Deploy $IMAGE"
-gql 'mutation($s: String!, $e: String!, $i: String!) {
-  serviceInstanceUpdate(serviceId: $s, environmentId: $e, input: {source: {image: $i}}) }' \
-  "$(jq -c --arg i "$IMAGE" '. + {i: $i}' <<<"$ids")" > /dev/null
+# A user's custom Shortee has no public domain to check below, so Railway itself checks that it answers before it is live.
+gql 'mutation($s: String!, $e: String!, $i: ServiceInstanceUpdateInput!) { serviceInstanceUpdate(serviceId: $s, environmentId: $e, input: $i) }' \
+  "$(jq -c --arg i "$IMAGE" --arg user "${CUSTOM_SHORTEE_USER:-}" '. + {i: ({source: {image: $i}} + if $user == "" then {} else {healthcheckPath: "/"} end)}' <<<"$ids")" > /dev/null
 deployment="$(gql 'mutation($s: String!, $e: String!) { serviceInstanceDeployV2(serviceId: $s, environmentId: $e) }' "$ids" \
   | jq -r .serviceInstanceDeployV2)"
 echo "Deployment $deployment"
@@ -65,6 +88,18 @@ for _ in $(seq 1 120); do
   status="$(gql 'query($d: String!) { deployment(id: $d) { status } }' "$(jq -nc --arg d "$deployment" '{d: $d}')" \
     | jq -r .deployment.status)"
   [ "$status" != "$last" ] && echo "Deployment: $status" && last="$status"
+  # After a volume was added, Railway starts another deployment by itself, which replaces this one.
+  if [[ "$status" = REMOV* ]]; then
+    newer="$(gql 'query($i: DeploymentListInput!) { deployments(input: $i, first: 10) { edges { node { id createdAt } } } }' \
+      "$(jq -nc --arg p "$project" --arg s "$service" --arg e "$env" '{i: {projectId: $p, serviceId: $s, environmentId: $e}}')" \
+      | jq -r --arg d "$deployment" '[.deployments.edges[].node] | (map(select(.id == $d))[0].createdAt // "9") as $at
+        | map(select(.createdAt > $at)) | max_by(.createdAt).id // empty')"
+    if [ -n "$newer" ]; then
+      deployment="$newer"
+      echo "Replaced by the deployment $deployment"
+      continue
+    fi
+  fi
   case "$status" in
     SUCCESS) break ;;
     FAILED|CRASHED|REMOVED|SKIPPED) echo "::error::The Railway deployment $deployment ended $status; see its logs in Railway."; exit 1 ;;
@@ -77,6 +112,11 @@ instance="$(gql 'query($s: String!, $e: String!) { serviceInstance(serviceId: $s
 running="$(jq -r .serviceInstance.source.image <<<"$instance")"
 [ "$running" = "$IMAGE" ] || { echo "::error::The service runs $running, not $IMAGE."; exit 1; }
 echo "::endgroup::"
+
+if [ -n "${CUSTOM_SHORTEE_USER:-}" ]; then
+  { echo "url=$URL"; echo "deployment=$deployment"; } >> "$GITHUB_OUTPUT"
+  exit 0
+fi
 
 if [ -z "$URL" ]; then
   domain="$(jq -r '.serviceInstance.domains | ((.customDomains + .serviceDomains)[0].domain // empty)' <<<"$instance")"

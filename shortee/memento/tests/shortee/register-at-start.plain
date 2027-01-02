@@ -1,0 +1,23 @@
+---
+module: shortee
+func_id: register-at-start
+---
+
+***conformance tests***
+
+# tells-the-router
+When :App: starts, :Router: gets one `POST /shortees`. Its body is a JSON object with exactly `shortee`, which is `INTERNAL_URL`. At that moment, `GET /` of :App: returns HTTP 200.
+
+# only-once
+After :Router: has answered HTTP 200, it gets no other `POST /shortees` within 7 seconds.
+
+# again-after-a-restart
+When :App: starts again, :Router: gets another `POST /shortees`.
+
+***acceptance tests***
+
+# tries-again
+When :Router: answers HTTP 502 first and then HTTP 200, it gets two `POST /shortees`, 5 seconds apart, give or take 1 second.
+
+# router-starts-later
+When nothing answers at `ROUTER_URL`, `GET /` of :App: returns HTTP 200. When :Router: starts there, it gets the `POST /shortees` within 7 seconds.
