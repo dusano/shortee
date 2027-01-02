@@ -193,7 +193,8 @@ live only in the user's custom Shortee, which the factory creates with their fir
 the order is done. Each user has a custom memento on the branch `custom/user-<ID>`: every order builds on the earlier ones of
 this user and is merged there, so main never has any of them. Before each order, the factory brings everything but the memento
 on this branch up to date from main. Changes of the default Shortee do not reach the custom ones. When the factory has questions or hands the issue
-over, the user sees that a developer will take a look. A user has one open order at a time, and can place 20 in 24 hours.
+over, the user sees that a developer will take a look. The user gets an email when the change is ready to try, when it is live, and
+when a developer has to take a look, so nobody has to wait on the page. A user has one open order at a time, and can place 20 in 24 hours.
 
 It is deployed like the router, by
 [`order-desk-production`](.github/workflows/order-desk-production.yml), as the image
