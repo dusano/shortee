@@ -1,12 +1,13 @@
 # Step ⑦ of the factory: production. A factory run ends with ⑦ waiting until it is shipped: a person of the issue
 # adds the label factory:ship (factory-issue calls this workflow with the pull request), or a maintainer merges the
-# pull request (a push to main, which starts this workflow). Either is the approval, after the review of the memento
+# pull request (a push to its branch, which starts this workflow). Either is the approval, after the review of the memento
 # and the preview. This workflow takes the image that ⑥ previewed for the pull request and deploys it to the production
 # host (the repository variable PRODUCTION_HOST: railway, see docs/deploy-railway.md). With no production host set up,
 # it tells the issue what to deploy: the image, by digest, and how to run it.
 #
 # The change of an order (an issue that the order desk created) goes only to the custom Shortee of the user who ordered it, which is
-# created when they have none. Any other change goes to the default Shortee. Both are merged into main.
+# created when they have none, and is merged into the custom memento of this user (the branch custom/user-<ID>). Any other
+# change goes to the default Shortee and is merged into main. Below, "main" is the branch that the pull request goes into.
 #
 # The image is the one the pull request was previewed with, by digest: production runs exactly the code that was
 # reviewed. It is the code of main only if it was regenerated from the memento that is now on main: the image's label
@@ -22,7 +23,7 @@ run-name: "factory: production of ${{ github.sha }}"
 
 on:
   push:
-    branches: [main]
+    branches: [main, "custom/user-*"]
     paths: ["shortee/memento/**"] # the folder of `spec` in factory.yaml: a pull request of the factory changes only it
   workflow_call:
     inputs:
@@ -59,6 +60,7 @@ jobs:
       SHIP_PR: ${{ inputs.pr }}
       SHIPPER: ${{ inputs.shipper }}
       ORDER_DESK_APP: ${{ vars.ORDER_DESK_APP }}
+      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
     steps:
       - name: Find the pull request of the factory
         id: pr
@@ -127,12 +129,13 @@ jobs:
             main_memento="$(memento "$COMMIT")"
             head_memento="$(memento "$HEAD")"
             [ "$main_memento" = "$head_memento" ] \
-              || fail "the memento on main at \`${COMMIT:0:7}\` is not the one the image of pull request #$PR was regenerated from"
+              || fail "the memento on $BASE at \`${COMMIT:0:7}\` is not the one the image of pull request #$PR was regenerated from"
           else
             # Not merged yet: the merge keeps the memento of the pull request only if main's memento has not changed
             # since the pull request started from it.
-            from="$(gh api "repos/$GH_REPO/compare/$BASE...$HEAD" --jq .merge_base_commit.sha)"
-            base_memento="$(memento "$BASE")"
+            base="$(gh api "repos/$GH_REPO/git/ref/heads/$BASE" --jq .object.sha)"
+            from="$(gh api "repos/$GH_REPO/compare/$base...$HEAD" --jq .merge_base_commit.sha)"
+            base_memento="$(memento "$base")"
             from_memento="$(memento "$from")"
             [ "$base_memento" = "$from_memento" ] \
               || { echo "reason=outdated" >> "$GITHUB_OUTPUT"; fail "the memento on $BASE changed after pull request #$PR started; a developer has to bring the pull request up to date"; }
@@ -148,13 +151,15 @@ jobs:
           sparse-checkout: .github/factory
           persist-credentials: false
 
-      # Before the merge: an order whose user cannot be found is not merged, and never goes to the default Shortee.
+      # Before the merge: an order whose user cannot be found, or that goes into another branch than the user's, is not merged,
+      # and never goes to the default Shortee.
       - name: Find whose Shortee it is for
         id: owner
         if: steps.pr.outputs.issue != ''
         env:
           ISSUE: ${{ steps.pr.outputs.issue }}
-        run: node .github/factory/order-user.mjs "$ISSUE"
+          BASE: ${{ steps.pr.outputs.base }}
+        run: node .github/factory/order-user.mjs "$ISSUE" "$BASE"
 
       # factory:ship: the checks passed, so the pull request is merged now (only if its last commit is still the one
       # that was checked). A ship that cannot go ahead removes the label and tells the issue why.
@@ -196,6 +201,7 @@ jobs:
           ISSUE: ${{ steps.pr.outputs.issue }}
           PR: ${{ steps.pr.outputs.number }}
           BY: ${{ steps.pr.outputs.by }}
+          BASE: ${{ steps.pr.outputs.base }}
           COMMIT: ${{ steps.pr.outputs.commit || steps.merge.outputs.commit }}
           HOST: ${{ vars.PRODUCTION_HOST }}
           REF: ${{ steps.image.outputs.ref }}
@@ -227,9 +233,9 @@ jobs:
             "$merged; not deployed: no production host is set up (the comment below says what to deploy)"
           # A comment of its own, so that whoever follows the issue hears of it.
           gh issue comment "$target" --body-file - <<EOF
-          ⚫ **Not deployed: no production host is set up.** Pull request #$PR is merged into main as \`${COMMIT:0:7}\`; to put it in production, deploy this image yourself:
+          ⚫ **Not deployed: no production host is set up.** Pull request #$PR is merged into $BASE as \`${COMMIT:0:7}\`; to put it in production, deploy this image yourself:
 
-          - **Image:** \`$REF\` (public, for $PLATFORMS). It is the image the pull request was previewed with, regenerated from the memento that is now on main.
+          - **Image:** \`$REF\` (public, for $PLATFORMS). It is the image the pull request was previewed with, regenerated from the memento that is now on $BASE.
           - **Settings:** the app listens on the port in \`PORT\`, and \`APP_BASE_URL\` is its public address (for the short URLs it gives).
           - **Storage:** the app keeps its links in the folder \`/data\`. Mount permanent storage there, as below, or they are lost when the container is replaced. Run one instance only.
 

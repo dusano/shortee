@@ -32,6 +32,9 @@
 #   Every hand-over assigns the issue to one developer (.github/factory/developer.mjs) and tells the person who asked
 #   what happens next (.github/factory/hand-over.mjs).
 #
+# Where a change starts and goes (the job base, .github/factory/base-branch.mjs): the change of an order builds on the custom
+# memento of its user, on the branch `custom/user-<ID>`, which the first order makes. Any other change builds on main.
+#
 # A revision round starts when someone whose turn it is comments on the issue while the factory's pull request
 # is open, or on the pull request itself. Claude Code reads the new comments, with the issue and the earlier review
 # (.github/factory/pull-request.mjs), and decides (the prompt is .github/factory/revision-prompt.md):
@@ -229,8 +232,35 @@ jobs:
       approver: ${{ steps.gate.outputs.approver }}
       reviewed: ${{ steps.gate.outputs.reviewed }}
 
-  triage:
+  # The branch that the change starts from and goes into. A new change of an order also prepares the branch of its user.
+  base:
     needs: gate
+    if: needs.gate.outputs.go == 'true' && contains(fromJSON('["issue", "revision", "approval"]'), needs.gate.outputs.mode)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    concurrency:
+      group: factory-issue-${{ needs.gate.outputs.issue }}
+      cancel-in-progress: true
+    permissions:
+      contents: write
+      issues: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ISSUE: ${{ needs.gate.outputs.issue }}
+          MODE: ${{ needs.gate.outputs.mode }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: node .github/factory/base-branch.mjs "$ISSUE" "$MODE"
+    outputs:
+      branch: ${{ steps.base.outputs.branch }}
+      commit: ${{ steps.base.outputs.commit }}
+
+  triage:
+    needs: [gate, base]
     if: needs.gate.outputs.go == 'true' && (needs.gate.outputs.mode == 'issue' || needs.gate.outputs.mode == 'revision')
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -248,12 +278,13 @@ jobs:
       REPLY: ${{ needs.gate.outputs.reply }}
       MODE: ${{ needs.gate.outputs.mode }}
       DEVELOPERS: ${{ needs.gate.outputs.developers }}
+      BASE_BRANCH: ${{ needs.base.outputs.branch }}
     steps:
       # A revision round works on the branch of the pull request. (The actions it uses, below, are then those of the
       # branch, as in factory-regenerate; the scripts and prompts of the factory always come from the default branch.)
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.gate.outputs.mode == 'revision' && format('factory/issue-{0}', needs.gate.outputs.issue) || '' }}
+          ref: ${{ needs.gate.outputs.mode == 'revision' && format('factory/issue-{0}', needs.gate.outputs.issue) || needs.base.outputs.commit }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -272,8 +303,8 @@ jobs:
           mkdir -p "$out" "$RUNNER_TEMP/tools"
           git archive "$GITHUB_SHA" .github/factory | tar -x -C "$RUNNER_TEMP/tools"
           t="$RUNNER_TEMP/tools/.github/factory"
-          # The commit the change of the pull request starts from (in an issue round, the commit of the run).
-          base="$(git merge-base "$GITHUB_SHA" HEAD)"
+          # The commit the change of the pull request starts from (in an issue round, the one that is checked out).
+          base="$(git merge-base "origin/$BASE_BRANCH" HEAD)"
           echo "base=$base" >> "$GITHUB_OUTPUT"
           line="$(node "$t/issue.mjs" "$ISSUE" "$out/issue.md")"
           if [ "$MODE" = revision ]; then
@@ -460,7 +491,7 @@ jobs:
           gh issue comment "$REPLY" --body-file "$RUNNER_TEMP/factory/comment.md"
 
   memento:
-    needs: [gate, triage, report]
+    needs: [gate, base, triage, report]
     if: needs.triage.outputs.decision == 'implement' || needs.triage.outputs.decision == 'revise'
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -480,7 +511,7 @@ jobs:
       # A revision changes the memento on the branch of the pull request.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.gate.outputs.mode == 'revision' && format('factory/issue-{0}', needs.gate.outputs.issue) || '' }}
+          ref: ${{ needs.gate.outputs.mode == 'revision' && format('factory/issue-{0}', needs.gate.outputs.issue) || needs.base.outputs.commit }}
           fetch-depth: 0
           persist-credentials: false
 
@@ -664,7 +695,7 @@ jobs:
   # A developer approved the pull request (gate.mjs checked who, and that it is the last commit). In place of ① to ③:
   # the change stays in the memento, the memento can be read, and the input of the review is written.
   approval:
-    needs: gate
+    needs: [gate, base]
     if: needs.gate.outputs.go == 'true' && needs.gate.outputs.mode == 'approval'
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -698,13 +729,13 @@ jobs:
         id: check
         env:
           SPEC: ${{ steps.setup.outputs.spec }}
-          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          BASE_BRANCH: ${{ needs.base.outputs.branch }}
         run: |
           set -euo pipefail
           t="$RUNNER_TEMP/tools"
           out="$RUNNER_TEMP/factory"
           mkdir -p "$out"
-          base="$(git merge-base "origin/$DEFAULT_BRANCH" "$COMMIT")"
+          base="$(git merge-base "origin/$BASE_BRANCH" "$COMMIT")"
           echo "base=$base" >> "$GITHUB_OUTPUT"
           refuse() {
             {
@@ -725,7 +756,7 @@ jobs:
           git diff --name-only --no-renames "$base" "$COMMIT" -- . ":(exclude)$dir" > "$out/problem.txt"
           [ ! -s "$out/problem.txt" ] || refuse "It builds only changes of the memento (the folder \`$dir\`), but these files changed too:"
           git diff --binary "$base" "$COMMIT" > "$out/full.patch"
-          [ -s "$out/full.patch" ] || { echo "(no change)" > "$out/problem.txt"; refuse "The memento is the same as on $DEFAULT_BRANCH:"; }
+          [ -s "$out/full.patch" ] || { echo "(no change)" > "$out/problem.txt"; refuse "The memento is the same as on $BASE_BRANCH:"; }
           cp "$out/full.patch" "$out/memento.patch"
           git checkout -q --detach "$COMMIT"
           plain-parser check "$SPEC" > "$out/problem.txt" 2>&1 || refuse "The memento cannot be read:"
@@ -870,7 +901,7 @@ jobs:
   # sees it, changes it and approves it. Only a change of the memento does: GitHub runs a review with the workflow files
   # of the pull request. Without a pull request, the hand-over says how to get the change.
   draft-pull-request:
-    needs: [gate, triage, memento, memento-check]
+    needs: [gate, base, triage, memento, memento-check]
     if: needs.memento-check.outputs.result == 'fail'
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -887,9 +918,11 @@ jobs:
       REVISION: ${{ needs.triage.outputs.revision }}
       HEAD: ${{ needs.memento.outputs.head }}
       BRANCH: factory/issue-${{ needs.gate.outputs.issue }}
-      DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+      BASE_BRANCH: ${{ needs.base.outputs.branch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.base.outputs.commit }}
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -942,7 +975,7 @@ jobs:
             {
               echo "**A developer has to approve this change.** The factory may not make all of it itself: see the marked lines."
               echo
-              echo "Change anything in the memento here, if you like, then approve the pull request (**Files changed** → **Review changes** → **Approve**). The factory goes on with exactly the commit you approved: it reviews the change, regenerates the code and makes the preview. After a later commit, approve again. If GitHub shows conflicts with $DEFAULT_BRANCH, resolve them first."
+              echo "Change anything in the memento here, if you like, then approve the pull request (**Files changed** → **Review changes** → **Approve**). The factory goes on with exactly the commit you approved: it reviews the change, regenerates the code and makes the preview. After a later commit, approve again. If GitHub shows conflicts with $BASE_BRANCH, resolve them first."
               echo
               jq -r '.description' "$f/memento.json"
               if [ "$(jq '.decisions | length' "$f/decision.json")" -gt 0 ]; then
@@ -960,7 +993,7 @@ jobs:
             if [ -n "$number" ]; then
               gh pr edit "$number" --title "$title" --body-file "$f/pr.md" --add-label factory:build
             else
-              gh pr create --head "$BRANCH" --base "$DEFAULT_BRANCH" --title "$title" --body-file "$f/pr.md" --label factory:build
+              gh pr create --head "$BRANCH" --base "$BASE_BRANCH" --title "$title" --body-file "$f/pr.md" --label factory:build
               number="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')"
             fi
           fi
@@ -1044,7 +1077,7 @@ jobs:
           fi
 
   pull-request:
-    needs: [gate, triage, memento, memento-check, memento-review]
+    needs: [gate, base, triage, memento, memento-check, memento-review]
     if: "!cancelled() && needs.memento-check.outputs.result == 'pass' && needs.memento-review.outputs.verdict == 'approve'"
     runs-on: ubuntu-latest
     concurrency:
@@ -1061,8 +1094,11 @@ jobs:
       REVISION: ${{ needs.triage.outputs.revision }}
       HEAD: ${{ needs.memento.outputs.head }}
       BRANCH: factory/issue-${{ needs.gate.outputs.issue }}
+      BASE_BRANCH: ${{ needs.base.outputs.branch }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.base.outputs.commit }}
 
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1145,7 +1181,7 @@ jobs:
           if [ -n "$pr" ]; then
             gh pr edit "$pr" --title "$title" --body-file "$RUNNER_TEMP/factory/pr.md" --add-label factory:build
           else
-            gh pr create --head "$BRANCH" --base "${{ github.event.repository.default_branch }}" --title "$title" \
+            gh pr create --head "$BRANCH" --base "$BASE_BRANCH" --title "$title" \
               --body-file "$RUNNER_TEMP/factory/pr.md" --label factory:build
             pr="$(gh pr list --head "$BRANCH" --state open --json number --jq '.[0].number')"
           fi
@@ -1379,7 +1415,7 @@ jobs:
     secrets: inherit
 
   failed:
-    needs: [gate, triage, report, memento, memento-check, approval, memento-review, draft-pull-request, hand-over, pull-request, approved]
+    needs: [gate, base, triage, report, memento, memento-check, approval, memento-review, draft-pull-request, hand-over, pull-request, approved]
     # (Not when the issue was handed over: a pull request that could not be opened does not stop that.)
     if: failure() && needs.gate.result == 'success' && needs.hand-over.result != 'success'
     runs-on: ubuntu-latest

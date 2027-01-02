@@ -112,7 +112,7 @@ and the issue author or the starter ships with `factory:ship`. A revision may ke
 requirements needs a new approval.
 
 The same works whenever an issue with an open pull request of the factory has the label `factory:needs-developer`. If the
-pull request has conflicts with the main branch, resolve them before you approve.
+pull request has conflicts, resolve them before you approve.
 
 ## Labels
 
@@ -162,7 +162,7 @@ instance.
 [Daytona](docs/deploy-daytona.md) as the preview host, each pull request also gets an address of its own.
 
 **Production.** After `factory:ship` or a merge, `factory-production` takes the image the pull request was previewed
-with, by digest, and checks that it was regenerated from the memento that is now on main. If it does not match (for example, another
+with, by digest, and checks that it was regenerated from the memento that is now on main (for an order, on the branch of its user). If it does not match (for example, another
 pull request was merged in between), ⑦ is 🔴 and nothing is deployed.
 
 - With [Railway](docs/deploy-railway.md) as the production host, it deploys the image there, and ⑦ is 🟢 with the
@@ -188,9 +188,11 @@ Users who are logged in to [shortee.me](https://shortee.me) order changes to Sho
 order desk, with a memento of its own in [`order-desk/memento/`](order-desk/memento/order-desk.plain). It belongs to the
 factory, not to Shortee: an order never changes it, only developers do, with a pull request. Each order becomes an
 issue of this repository with the label `factory:build`, so the factory starts on it at once. The user follows the order
-there, tries the preview, and puts the change live with the button `Make it live`, which adds `factory:ship`. The change is merged
-into main like any other, but goes live only in the user's custom Shortee, which the factory creates with their first order. The
-factory then closes the issue, so the order is done. When the factory has questions or hands the issue
+there, tries the preview, and puts the change live with the button `Make it live`, which adds `factory:ship`. The change goes
+live only in the user's custom Shortee, which the factory creates with their first order. The factory then closes the issue, so
+the order is done. Each user has a custom memento on the branch `custom/user-<ID>`: every order builds on the earlier ones of
+this user and is merged there, so main never has any of them. Before each order, the factory brings everything but the memento
+on this branch up to date from main. Changes of the default Shortee do not reach the custom ones. When the factory has questions or hands the issue
 over, the user sees that a developer will take a look. A user has one open order at a time, and can place 20 in 24 hours.
 
 It is deployed like the router, by

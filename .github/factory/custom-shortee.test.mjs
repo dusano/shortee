@@ -19,13 +19,13 @@ function folder(t) {
   return (name) => path.join(dir, name);
 }
 
-function userOf(t, issue) {
+function userOf(t, issue, base = `custom/user-${USER}`) {
   const file = folder(t);
   writeFileSync(file('mock.mjs'), `const issue = ${JSON.stringify(issue)};
     globalThis.fetch = async () => ({ ok: !!issue, status: issue ? 200 : 500, json: async () => issue, text: async () => 'no' });`);
-  const r = spawnSync('node', ['--import', pathToFileURL(file('mock.mjs')).href, path.join(HERE, 'order-user.mjs'), '65'], {
+  const r = spawnSync('node', ['--import', pathToFileURL(file('mock.mjs')).href, path.join(HERE, 'order-user.mjs'), '65', base], {
     encoding: 'utf8',
-    env: { ...process.env, GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 'x', ORDER_DESK_APP: 'desk', GITHUB_OUTPUT: file('out') },
+    env: { ...process.env, GITHUB_REPOSITORY: 'o/r', GH_TOKEN: 'x', ORDER_DESK_APP: 'desk', DEFAULT_BRANCH: 'main', GITHUB_OUTPUT: file('out') },
   });
   assert.equal(r.status, 0, r.stderr);
   return readFileSync(file('out'), 'utf8').trim();
@@ -34,7 +34,13 @@ function userOf(t, issue) {
 test('an order has a user, any other issue has none', (t) => {
   const body = `<!-- Shortee order, user ${USER} -->\n\`\`\`text\nRed\n\`\`\`\n`;
   assert.equal(userOf(t, { user: { login: 'desk[bot]' }, body }), `user=${USER}`);
-  assert.equal(userOf(t, { user: { login: 'eva' }, body }), 'user=');
+  assert.equal(userOf(t, { user: { login: 'eva' }, body }, 'main'), 'user=');
+});
+
+test('a pull request that goes into another branch is a problem', (t) => {
+  const body = `<!-- Shortee order, user ${USER} -->\n\`\`\`text\nRed\n\`\`\`\n`;
+  for (const base of ['main', 'custom/user-aaaaaaaaaaaa']) assert.match(userOf(t, { user: { login: 'desk[bot]' }, body }, base), /^problem=it goes into/);
+  assert.match(userOf(t, { user: { login: 'eva' }, body }), /^problem=it goes into .*, not into main$/);
 });
 
 test('an order without a user, and an issue that cannot be read, are a problem', (t) => {

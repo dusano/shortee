@@ -24,9 +24,6 @@ factory run, about 10 minutes, and uses the API key of Claude Code. If any of it
 Code regenerated from the same memento is never quite the same, so try the app after marking; if something is not
 right, mark the baseline again.
 
-The orders of users are merged into main, but go live only in their custom Shortees. So reset before you mark the baseline, or
-their changes become the baseline for everyone.
-
 To go back to an older memento as the baseline, run a reset first (main's memento becomes the old baseline's), then
 mark the baseline.
 
@@ -60,6 +57,7 @@ The run's summary lists what it did.
 - Issues and pull requests that are not the factory's.
 - Closed issues and pull requests: they stay closed, as a record of each demo. GitHub cannot delete pull requests.
 - The links in production.
-- Users' custom Shortees: each keeps the version that its user made live, and its links.
+- Users' custom Shortees, with their links, and the branches `custom/user-<ID>` with their mementos. The next order of a user
+  still builds on their earlier ones.
 - Changes outside `shortee/memento/`, such as workflows and docs.
 - The images in the GitHub Container Registry. They are small, and each is named by the hash of its code.
