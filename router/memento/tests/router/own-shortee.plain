@@ -8,6 +8,9 @@ func_id: own-shortee
 # requests-go-to-own-shortee
 After an admin saves the origin of a second :Shortee: for `Ana`, `GET /` and `POST /` of `Ana`, who is logged in, reach only the second one, with its `Host` and with `Shortee-User: Ana`. The page says `Saved the Shortee of ana@example.com.`
 
+# other-paths-go-to-the-default
+While `Ana` has their own :Shortee: and is logged in, `GET /assets/styles.css` and `GET /fonts/inter/a.woff2` reach only the own one, and `GET /abc123`, which nobody has claimed, reaches only the default one.
+
 # others-get-the-default
 While `Ana` has their own :Shortee:, `GET /` of `Bob`, who is logged in, and `GET /` without a cookie reach only the default one.
 

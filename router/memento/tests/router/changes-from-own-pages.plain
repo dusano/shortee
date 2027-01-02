@@ -1,0 +1,29 @@
+---
+module: router
+func_id: changes-from-own-pages
+---
+
+***conformance tests***
+
+# own-page
+With the `shortee_user` of `Ana` and the `Origin` of `PUBLIC_URL`, `POST /` reaches :Shortee: and `POST /_/factory` reaches :OrderDesk:.
+
+# without-login
+`POST /` without a cookie and without `Origin` reaches :Shortee:.
+
+# reading-needs-no-origin
+With the `shortee_user` of `Ana` and `Origin: null`, `GET /` reaches :Shortee: and `GET /_/factory` reaches :OrderDesk:.
+
+***acceptance tests***
+
+# other-origins
+With the `shortee_user` of `Ana`, `POST /`, `POST /_/factory` and `POST /_/logout` with `Origin: null`, `Origin: https://evil.example` or no `Origin` get HTTP 403 with `This request does not come from Shortee.` Nothing reaches :Shortee: or :OrderDesk:, and no cookie is set.
+
+# other-methods
+With the `shortee_user` of `Ana` and `Origin: null`, `PUT /_/factory` and `DELETE /_/factory` get HTTP 403 and do not reach :OrderDesk:.
+
+# admin
+With a valid `admin_session` and `Origin: null`, `POST /admin/users` with `eve@example.com` gets HTTP 403 with `This request does not come from Shortee.`, and nobody is added.
+
+# claimed-path
+`POST /party` with the `shortee_user` of `Ana` and `Origin: null` reaches the :Shortee: that claimed `/party`.

@@ -108,6 +108,24 @@ app. It is a second service in the same project, and the same token deploys it.
 4. **Deploy the router:** run the workflow `router-production` on the branch `main`. Its image must be public, like the
    app's. After that, each merge that changes `router/memento/` deploys it.
 
+### More than one Shortee
+
+On the admin page, an admin can give a user their own version of the app: another service in the same project, from any image of
+the app, with a volume of its own and the same variables as the app. All of them share the public address, so each one
+asks the router for the path of a new link before it creates the link. The router keeps these paths in the file `paths.jsonl`
+on its volume.
+
+1. Add the variable `CLAIMS_PORT` (`8081`) to the router's service, and deploy it. Check that the public domain still goes to the
+   port in `PORT`: the claims are only for the services of the project.
+2. Then add these variables to the service of the app and of each other version, and deploy them:
+
+   | Variable | Value |
+   |---|---|
+   | `ROUTER_URL` | the private address of the router with the port for claims, for example `http://router.railway.internal:8081` |
+   | `INTERNAL_URL` | the private address of this service, exactly as the router has it: in `SHORTEE_URL` for the app, and on the admin page for another version |
+
+   With `ROUTER_URL`, the app creates no links while the router does not answer.
+
 ### The admin page
 
 `/admin` on the public address is for the admins of the router, who log in with Google. Without these settings it
@@ -120,7 +138,7 @@ answers that it is not set up, and everything else works.
 
    | Variable | Value |
    |---|---|
-   | `PUBLIC_URL` | the public address, for example `https://shortee.me` |
+   | `PUBLIC_URL` | the public address, for example `https://shortee.me`. Whoever is logged in can change something only from pages at this address |
    | `ADMIN_EMAILS` | the emails of the admins, separated by commas |
    | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | of the OAuth client |
    | `SESSION_KEY` | a random key, for example from `openssl rand -hex 32`; a new one logs the admins out |
