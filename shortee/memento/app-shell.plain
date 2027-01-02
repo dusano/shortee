@@ -11,19 +11,24 @@ Every page has a header and the page content.
 - The `<html>` element has `lang="en"`.
 - The header holds a link with text :AppTitle: to `/`.
 - The header and the page content are centered, at most 640 px wide.
-- The page background is `#090909`.
+- Every page looks like an old green monochrome computer terminal:
+  - The page background is `#090909`, with faint horizontal scanlines over the whole page. They do not move, and never block clicks or text selection.
+  - Text, headings, labels, links and icons are in :PrimaryColor: where no other color is given, and text has a slight glow in its own color.
+  - All text, also in fields and buttons, is in the monospaced font VT323, which :App: serves itself.
+  - Text other than the headings and the hero line is 20 px where no other size is given.
+  - Fields, buttons, links that look like buttons, and every :Alert: have square corners and no shadow.
 - The content of the home page `GET /` is the hero:
   - a visually hidden level-1 heading :AppTitle:
-  - the line `Shortee is an open source URL shortener demo.`, with `Shortee` in :PrimaryColor:
+  - the line `Shortee is an open source URL shortener demo.`
 - Only the home page, also when it shows the outcome of a form submission, has a `<footer>` after all other page content.
-  - It holds, in centered 14 px `#a1a1aa` text, the disclaimer `Shortee is for demo purposes only.`
+  - It holds, in centered 18 px text in :SecondaryColor:, the disclaimer `Shortee is for demo purposes only.`
   - It sits at the bottom edge of the browser window when the page is shorter than the window, and after the content when the page is longer; it never covers the content.
 
 # page-not-found
 A request for a path that matches no page returns HTTP 404 and shows an error :Alert: `Page not found` in the page layout.
 
 # change-shortee
-When the request has the header `Shortee-User`, the user is logged in, and every page has a link `change Shortee` to `/_/factory` at the right edge of the header, on the same line as the link :AppTitle:, in underlined 14 px `#a1a1aa` text.
+When the request has the header `Shortee-User`, the user is logged in, and every page has a link `change Shortee` to `/_/factory` at the right edge of the header, on the same line as the link :AppTitle:, in underlined 18 px text in :SecondaryColor:.
 - The server in front of :App: sends `Shortee-User` only for users who are logged in. Its value is the name of the user, percent-encoded as UTF-8, e.g. `%C5%BDiga%20Novak` for `Žiga Novak`. No page shows the name.
 - The server in front of :App: also answers `/_/factory`; :App: has no such page.
 - Without `Shortee-User`, the header has only the link :AppTitle:.
