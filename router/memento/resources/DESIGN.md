@@ -93,7 +93,7 @@ All corners are square.
 
 - **Button:** black with lime text.
 - **Button in a table:** no fill, black text, a 1px black line around it.
-- **Input:** white, black text, a 1px black line around it, its label above it.
+- **Input:** white, black text, a 1px black line around it, its label above it. In a table, the heading of its column is the label.
 - **Table:** full width, with a sideways scroll of its own when the window is too narrow, text aligned left, a thin `border` line under each row, no vertical lines.
 
 ## Do's and Don'ts

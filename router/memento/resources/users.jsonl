@@ -1,3 +1,3 @@
-{"code":"q7Xk2Z","id":"k3v9x0m2q8ta","email":"ana@example.com","name":"Ana Novak","addedAt":"2027-01-01T10:15:00.000Z","lastLoginAt":"2027-01-02T08:30:00.000Z"}
-{"code":"B4nT9w","id":"7hw2c5e1zr4d","email":"bob@example.com","name":"","addedAt":"2027-01-01T10:20:00.000Z","lastLoginAt":null}
-{"code":"m2Lc8R","id":"p0s6n8b3yj1f","email":"","name":"","addedAt":"2027-01-01T10:25:00.000Z","lastLoginAt":null}
+{"code":"q7Xk2Z","id":"k3v9x0m2q8ta","email":"ana@example.com","name":"Ana Novak","shortee":"http://shortee-ana.railway.internal:8080","addedAt":"2027-01-01T10:15:00.000Z","lastLoginAt":"2027-01-02T08:30:00.000Z"}
+{"code":"B4nT9w","id":"7hw2c5e1zr4d","email":"bob@example.com","name":"","shortee":"","addedAt":"2027-01-01T10:20:00.000Z","lastLoginAt":null}
+{"code":"m2Lc8R","id":"p0s6n8b3yj1f","email":"","name":"","shortee":"","addedAt":"2027-01-01T10:25:00.000Z","lastLoginAt":null}

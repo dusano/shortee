@@ -1,0 +1,41 @@
+---
+module: router
+func_id: own-shortee
+---
+
+***conformance tests***
+
+# requests-go-to-own-shortee
+After an admin saves the origin of a second :Shortee: for `Ana`, `GET /` and `POST /` of `Ana`, who is logged in, reach only the second one, with its `Host` and with `Shortee-User: Ana`. The page says `Saved the Shortee of ana@example.com.`
+
+# others-get-the-default
+While `Ana` has their own :Shortee:, `GET /` of `Bob`, who is logged in, and `GET /` without a cookie reach only the default one.
+
+# shown-in-the-table
+After saving `http://shortee-ana.internal:8080/` for `Ana`, the field in their row has `http://shortee-ana.internal:8080`, and the field in the row of `Bob` is empty.
+
+# default-again
+After an admin saves an empty field for `Ana`, their `GET /` reaches the default :Shortee:.
+
+# kept-after-restart
+After :Router: starts again with the same `DATA_DIR`, `GET /` of `Ana` still reaches their own :Shortee:.
+
+# order-desk-stays
+`GET /_/factory` of `Ana` reaches :OrderDesk:, not their own :Shortee:.
+
+***acceptance tests***
+
+# own-shortee-not-available
+When nothing answers at the `shortee` of `Ana`, their `GET /` gets HTTP 502 with `Shortee is not available.`, and the default :Shortee: gets no request.
+
+# not-an-address
+Saving `shortee-ana`, `https://shortee-ana.internal`, `http://shortee-ana.internal/page`, `http://shortee-ana.internal/?a=1` or `http://ana:secret@shortee-ana.internal` for `Ana` gets HTTP 400 with `This is not the address of a Shortee.`, and the address saved before stays.
+
+# unknown-email
+`POST /admin/users/shortee` with `nobody@example.com` gets HTTP 404 with `nobody@example.com is not a user.`
+
+# only-admins-save
+`POST /admin/users/shortee` for `Ana` gets HTTP 302 to `/admin/login` without a cookie, and HTTP 403 from `eve@example.com`. `GET /` of `Ana` still reaches the default :Shortee:.
+
+# removed-user
+After `Ana`, who has their own :Shortee:, is removed, `GET /` with their `shortee_user` reaches the default one, and the address is not in `users.jsonl`.
