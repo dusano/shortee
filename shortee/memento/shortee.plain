@@ -117,3 +117,11 @@ With :ClaimSettings:, :App: tells :Router: each time it starts where it runs. As
 - After any other answer, or without one within 10 seconds, it sends the same again 5 seconds later.
 - Until :Router: knows it, everything else works the same.
 - Without `ROUTER_URL`, it sends nothing.
+
+# celebrate-with-confetti
+Each time a page with the success :Alert: loads, one burst of confetti plays once: small colored pieces fall over the whole browser window and are gone after about 3 seconds.
+- The pieces have several bright colors, one of them :PrimaryColor:.
+- The pieces lie above the page content. They block no clicks, text selection or scrolling, and cause no scrollbars or layout shift.
+- The page holds the confetti in one element with the attributes `data-confetti` and `aria-hidden="true"`. No other page has an element with `data-confetti`: not `GET /`, the page after a rejected submission, or an error page.
+- No confetti shows when the browser reports `prefers-reduced-motion: reduce`, or without JavaScript.
+- The confetti loads nothing from another origin.

@@ -1,0 +1,17 @@
+---
+module: shortee
+func_id: celebrate-with-confetti
+---
+
+***conformance tests***
+
+# confetti-after-success
+Submitting :ShortenForm: with URL `https://example.com/party` shows a page with exactly one element that has the attribute `data-confetti`, and that element has `aria-hidden="true"`.
+
+# confetti-every-time
+Submitting :ShortenForm: twice with URL `https://example.com/again` shows an element with the attribute `data-confetti` on both result pages.
+
+# no-confetti-on-home-page
+`GET /` shows no element with the attribute `data-confetti`.
+
+***acceptance tests***
